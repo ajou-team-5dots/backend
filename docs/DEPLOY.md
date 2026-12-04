@@ -1,6 +1,6 @@
 # 배포
 
-지금은 **내부 테스트**용이다. HTTP로 띄우고, VM 보안 그룹은 팀원 IP만 3000 포트에 연다. HTTPS(Caddy)와 자동 배포는 이번 범위가 아니며 나중에 붙인다.
+지금은 **내부 테스트**용이다. HTTP로 띄우고, VM 보안 그룹은 팀원 IP만 3000 포트에 연다. HTTPS(Caddy)는 이번 범위가 아니며 나중에 붙인다.
 
 ## 1. VM 준비 (처음 한 번)
 
@@ -55,32 +55,24 @@ nano /opt/backend/.env   # 키를 적는다
 - Ghostty 같은 터미널에서 접속해 `nano`가 `Error opening terminal`로 열리지 않으면 `TERM=xterm-256color nano /opt/backend/.env`로 연다(root 소유 파일이면 `sudo TERM=xterm-256color nano /opt/backend/.env`)
 - 배포는 이 파일을 건드리지 않는다. 값을 바꾸면 파일을 고치고 `/opt/backend/app`에서 `docker compose up -d`로 다시 띄운다(`restart`는 `env_file` 변경을 반영하지 않는다)
 
-## 3. 배포
+## 3. 수동 배포
 
-로컬(내 컴퓨터)에서 배포할 커밋을 묶어 보내고 VM에 접속한다. `git archive`는 커밋된 파일만 담으므로 `.env`는 들어가지 않는다. Tailscale SSH를 쓰므로 `-i <SSH 키>`는 필요 없다.
+로컬(내 컴퓨터)에서 배포할 커밋을 묶어 원격 배포 스크립트(`scripts/deploy-remote.sh`)와 함께 보내고 실행한다. `git archive`는 커밋된 파일만 담으므로 `.env`는 들어가지 않는다. Tailscale SSH를 쓰므로 `-i <SSH 키>`는 필요 없다.
 
 ```bash
 git archive --format=tar.gz -o backend.tar.gz <브랜치 또는 커밋>
-scp backend.tar.gz ubuntu@<백엔드 Tailscale 이름>:/opt/backend/
-ssh ubuntu@<백엔드 Tailscale 이름>
+scp backend.tar.gz scripts/deploy-remote.sh ubuntu@<백엔드 Tailscale 이름>:/opt/backend/
+ssh ubuntu@<백엔드 Tailscale 이름> 'bash /opt/backend/deploy-remote.sh'
 ```
 
-VM에서 이미지를 빌드하고 컨테이너를 띄운다.
+`deploy-remote.sh`가 VM에서 하는 일은 다음과 같다.
 
-```bash
-cd /opt/backend
-rm -rf app.new && mkdir app.new && tar -xzf backend.tar.gz -C app.new
-docker image tag 5dots-backend:latest 5dots-backend:prev 2>/dev/null || true   # 되돌리기용 이미지
-# 아래 네 줄은 &&로 이어져 있어, 빌드가 실패하면 교체와 재시작을 하지 않는다(지금 도는 컨테이너와 app은 그대로)
-(cd app.new && docker compose build) \
-  && { rm -rf app.prev && { [ -d app ] && mv app app.prev || true; }; } \
-  && mv app.new app \
-  && cd app && docker compose up -d
-docker image prune -f                              # 태그 없는 옛 이미지 정리 (prev는 남는다)
-docker builder prune -f --filter until=168h        # 7일 넘은 빌드 캐시 정리
-```
+1. `/opt/backend/.deploy.lock`으로 동시 배포를 막고, `/opt/backend/.env`가 없으면 시작하지 않는다(`.env`는 건드리지 않는다)
+2. `app.new`에 소스를 풀고 지금 이미지를 `5dots-backend:prev`로 태그한 뒤 `docker compose build`를 실행한다. **빌드가 실패하면 지금 도는 컨테이너와 `app`은 그대로 두고 실패로 끝난다**
+3. 빌드가 성공하면 `app`을 `app.prev`로 옮기고 `app.new`를 `app`으로 바꾼 뒤 `docker compose up -d`를 실행한다
+4. `http://127.0.0.1:3000/health`를 2초 간격으로 최대 45번(약 90초) 확인한다. 응답이 없으면 최근 로그 30줄을 보여 주고 직전 이미지·소스로 자동 되돌린 뒤 실패로 끝난다(첫 배포처럼 `app.prev`가 없으면 되돌리지 못하고 실패로만 끝난다)
+5. 확인이 끝나면 태그 없는 옛 이미지와 7일 넘은 빌드 캐시를 정리한다
 
-- 새 소스는 `app.new`에 풀고 **빌드가 성공한 뒤에만** `app`과 바꾼다. 빌드가 실패하면 서비스와 `app`은 그대로다
 - 소스는 `/opt/backend/app`, 비밀 값은 `/opt/backend/.env`다. 둘을 나눠 두어 배포가 `.env`를 지우지 않는다
 - 직전 배포의 소스는 `/opt/backend/app.prev`, 이미지는 `5dots-backend:prev`로 하나씩 남는다
 - compose 프로젝트 이름은 `5dots-backend`로 고정돼 있어 `app`과 `app.prev` 어느 폴더에서 실행해도 같은 컨테이너를 다룬다
@@ -88,9 +80,31 @@ docker builder prune -f --filter until=168h        # 7일 넘은 빌드 캐시 �
 - 컨테이너는 읽기 전용 파일 시스템(`/tmp`만 쓰기 가능), 모든 Linux capability 제거, `no-new-privileges`로 돈다
 - 컨테이너는 `restart: unless-stopped`라 VM이 재부팅돼도 다시 뜬다
 - 로그는 `json-file`로 10MB씩 3개까지만 남는다
-- 마지막 두 정리 명령은 `t4g.small` 디스크가 빌드마다 차지 않도록 옛 이미지와 빌드 캐시를 비운다
 
-## 4. 확인
+## 4. 자동 배포 (GitHub Actions)
+
+`.github/workflows/deploy.yml`이 3절과 같은 원격 배포 스크립트를 Tailscale SSH로 실행한다.
+
+- **실행 조건**: `main`에 push되거나 Actions 화면에서 직접 실행(`workflow_dispatch`, 브랜치 선택 가능)할 때만 돈다. `pull_request`에서는 돌지 않아 fork PR이 닿을 수 없다
+- **권한·동시성·환경**: 권한은 `contents: read`만 쓰고, 동시 실행 그룹(`deploy-prod`)으로 한 번에 하나만 돌린다(진행 중인 배포를 취소하지 않고 다음 실행이 기다린다). `environment: production`에서 돌며 승인자·허용 브랜치는 GitHub 환경 설정에서 정한다
+- **순서**: 코드 체크아웃 → Tailscale 임시 노드(`tag:ci`, OAuth client) 연결 → `git archive`로 커밋 묶기 → `backend.tar.gz`와 `scripts/deploy-remote.sh`를 VM `/opt/backend/`로 `scp` → Tailscale SSH(사용자 `ubuntu`, pem 키 없음)로 `bash /opt/backend/deploy-remote.sh /opt/backend/backend.tar.gz` 실행
+- **호스트 이름 보호**: 대상 VM 이름은 variable이 아니라 GitHub **secret `DEPLOY_HOST`**로 둔다. 공개 저장소의 Actions 로그는 누구나 볼 수 있어 secret으로 두어야 로그에서 가려진다
+
+### 준비물 체크리스트 (처음 한 번)
+
+- [ ] Tailscale ACL: `tagOwners`에 `tag:ci`, `tag:server`를 두고, `ssh` 규칙에 `src: ["tag:ci"]`, `dst: ["tag:server"]`, `users: ["ubuntu"]`, `action: "accept"` 추가
+- [ ] 백엔드 VM을 `tag:server`로 다시 올리기: `sudo tailscale up --ssh --advertise-tags=tag:server --hostname=<백엔드 Tailscale 이름>`
+- [ ] Tailscale OAuth client 생성: Auth Keys 쓰기 권한, 태그 `tag:ci`
+- [ ] GitHub 저장소에 `production` environment 만들기(승인자·허용 브랜치는 선택) 후 secrets 3개 등록: `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`, `DEPLOY_HOST`(값은 `<백엔드 Tailscale 이름>`)
+- [ ] VM의 `/opt/backend/.env`는 지금처럼 사람이 직접 관리(2절)
+
+### 실패했을 때 볼 것
+
+- Actions 로그에서 `[deploy]`로 시작하는 줄을 먼저 본다. 어느 단계에서 멈췄는지, 빌드 실패인지 `/health` 실패인지 바로 나온다
+- `/health` 응답이 없어 실패한 경우 로그에 컨테이너 최근 30줄과 자동 되돌리기 결과가 함께 남는다. 첫 배포처럼 `app.prev`가 없으면 자동 되돌리기 없이 실패로만 끝난다
+- 더 긴 로그가 필요하면 VM에 접속해 `/opt/backend/app`에서 `docker compose logs --tail 100 backend`를 본다
+
+## 5. 확인
 
 `/health`만 키 없이 열리고, `/health/db`와 `/encounters/...`는 `x-api-key` 헤더가 필요하다. 키를 셸 기록에 남기지 않도록 먼저 입력받는다.
 
@@ -115,9 +129,9 @@ unset API_KEY
 - `/health/db`가 503이면 볼 것: `.env`의 `CLICKHOUSE_URL`(사설 IP인지), DB 보안 그룹이 이 VM 보안 그룹을 허용하는지, 계정·비밀번호
 - 환경 변수가 없거나 틀리면 컨테이너가 바로 멈추고 로그에 **키 이름만** 나온다(`환경 변수 설정 오류: ...`)
 
-## 5. ClickHouse 적재 뒤 캐시 비우기
+## 6. ClickHouse 적재 뒤 캐시 비우기
 
-ClickHouse 적재 뒤에는 캐시를 비워야 새 데이터와 새 몬스터 목록이 보인다(안 하면 `CACHE_TTL_MS`, 기본 1시간 뒤). **미리 계산 JSON(Python 배치 결과)은 이미지에 들어 있으므로** `data/precomputed`에 커밋한 뒤 3절로 다시 빌드·배포해야 반영된다(새 컨테이너라 캐시도 비어 있다).
+ClickHouse 적재 뒤에는 캐시를 비워야 새 데이터와 새 몬스터 목록이 보인다(안 하면 `CACHE_TTL_MS`, 기본 1시간 뒤). **미리 계산 JSON(Python 배치 결과)은 이미지에 들어 있으므로** `data/precomputed`에 커밋한 뒤 3·4절로 다시 빌드·배포해야 반영된다(새 컨테이너라 캐시도 비어 있다).
 
 ```bash
 read -rs REVALIDATE_TOKEN   # 토큰을 붙여 넣고 Enter
@@ -127,9 +141,15 @@ unset REVALIDATE_TOKEN
 
 - 토큰이 없거나 틀리면 401. API 키로는 비울 수 없다. 자세한 것은 [ENV.md](./ENV.md#1-키-목록) 1절
 
-## 6. 되돌리기
+## 7. 되돌리기
 
-직전 이미지와 그 소스로 돌아가고, `app`이 다시 지금 도는 소스를 가리킨다.
+직전 이미지와 그 소스로 돌아가고, 문제 있던 소스는 `app.bad`로 비켜 둔 뒤 `/health`를 확인한다.
+
+```bash
+ssh ubuntu@<백엔드 Tailscale 이름> 'bash /opt/backend/deploy-remote.sh --rollback'
+```
+
+### 스크립트 없이 할 때
 
 ```bash
 docker image tag 5dots-backend:prev 5dots-backend:latest
@@ -138,10 +158,9 @@ rm -rf app.bad && mv app app.bad && mv app.prev app    # 문제 있는 소스는
 cd app && docker compose up -d --no-build
 ```
 
-- 원인을 확인한 뒤 `app.bad`는 지운다. 두 단계 이상 되돌리려면 그 커밋으로 3절을 다시 한다
+- 원인을 확인한 뒤 `app.bad`는 지운다. 두 단계 이상 되돌리려면 그 커밋으로 3·4절을 다시 한다
 
-## 7. 나중에 바꿀 것
+## 8. 나중에 바꿀 것
 
 - 보안 그룹의 22(SSH) 포트는 Tailscale SSH 확인 뒤 닫는다(결정 대기)
 - Caddy(HTTPS)를 앞에 두면 `compose.yaml`의 `ports`를 `127.0.0.1:3000:3000`으로 바꾸고 보안 그룹의 3000을 닫는다
-- 자동 배포(GitHub Actions)는 별도 이슈

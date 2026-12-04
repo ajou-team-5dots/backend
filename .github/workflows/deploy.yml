@@ -1,0 +1,56 @@
+name: Deploy
+
+# Builds and starts the backend on the VM over Tailscale SSH (docs/DEPLOY.md, "자동 배포").
+# Runs on main only, or by hand (Run workflow). Never on pull_request, so a fork cannot reach it.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# The job only reads the code. Tailscale and the VM need no GitHub token.
+permissions:
+  contents: read
+
+# One deploy at a time; a newer one waits instead of cancelling a deploy halfway.
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    # Secrets live in this environment; required reviewers and allowed branches are set there.
+    environment: production
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Joins the tailnet as a short-lived node tagged tag:ci (ACL: tag:ci may SSH to
+      # tag:server as ubuntu). Logged out again when the job ends.
+      - uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+          log-mode: quiet
+
+      # The VM's Tailscale name is a secret, not a variable, so Actions masks it in this public
+      # repo's logs. No `set -x` and no echo of the target.
+      - name: Package the commit
+        run: git archive --format=tar.gz -o backend.tar.gz HEAD
+
+      - name: Copy to the VM
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          scp -q -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR \
+            backend.tar.gz scripts/deploy-remote.sh "ubuntu@${DEPLOY_HOST}:/opt/backend/"
+
+      - name: Build and start on the VM
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          ssh -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR "ubuntu@${DEPLOY_HOST}" \
+            'bash /opt/backend/deploy-remote.sh /opt/backend/backend.tar.gz'
