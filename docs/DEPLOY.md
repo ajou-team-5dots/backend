@@ -5,7 +5,7 @@
 ## 1. VM 준비 (처음 한 번)
 
 - VM: Ubuntu 24.04 arm64, `t4g.small`, ClickHouse DB와 **같은 VPC**에 둔다
-- 보안 그룹: 22(SSH)와 3000 포트는 팀원 IP만 연다. DB 보안 그룹의 8123 포트는 이 VM의 보안 그룹에서만 받는다([ENV.md](./ENV.md#4-운영-ec2) 4절 참고)
+- 보안 그룹: 3000 포트는 팀원 IP만 연다(Vercel → 백엔드 3000 포트는 Tailscale을 거치지 않는다). 22(SSH) 포트는 현재 열려 있으며 Tailscale SSH 확인 뒤 닫을 예정(결정 대기)이다. DB 보안 그룹의 8123 포트는 이 VM의 보안 그룹에서만 받는다([ENV.md](./ENV.md#4-운영-ec2) 4절 참고)
 - Docker Engine과 compose 플러그인을 설치한다(Docker 공식 apt 저장소)
 
 ```bash
@@ -22,6 +22,15 @@ docker compose version
 ```
 
 - 주의: `t4g.small`은 메모리 2GB다. 서버에서 이미지를 빌드하다 메모리가 모자라 멈추면 스왑을 1~2GB 잡는다
+- Tailscale 설치·연결(백엔드 VM·DB VM). 실행 뒤 나오는 주소로 브라우저에서 로그인을 승인한다. Tailscale SSH를 쓰므로 pem 키(`-i <SSH 키>`)가 필요 없고, 내 컴퓨터도 같은 Tailscale 네트워크(tailnet)에 로그인해 있어야 한다
+
+```bash
+curl -fsSL https://tailscale.com/install.sh | sh
+sudo tailscale up --ssh
+```
+
+- `CLICKHOUSE_URL`은 그대로 DB의 **VPC 사설 IP**를 쓴다(Tailscale 주소 아님)
+- 접속이 안 되면 내 컴퓨터에서 `tailscale status`로 두 VM(`<백엔드 Tailscale 이름>`, `<DB Tailscale 이름>`)이 보이는지 확인한다
 
 ## 2. `/opt/backend/.env` 만들기 (처음 한 번)
 
@@ -48,11 +57,12 @@ nano /opt/backend/.env   # 키를 적는다
 
 ## 3. 배포
 
-로컬(내 컴퓨터)에서 배포할 커밋을 묶어 보낸다. `git archive`는 커밋된 파일만 담으므로 `.env`는 들어가지 않는다.
+로컬(내 컴퓨터)에서 배포할 커밋을 묶어 보내고 VM에 접속한다. `git archive`는 커밋된 파일만 담으므로 `.env`는 들어가지 않는다. Tailscale SSH를 쓰므로 `-i <SSH 키>`는 필요 없다.
 
 ```bash
 git archive --format=tar.gz -o backend.tar.gz <브랜치 또는 커밋>
-scp -i <SSH 키> backend.tar.gz ubuntu@<VM 주소>:/opt/backend/
+scp backend.tar.gz ubuntu@<백엔드 Tailscale 이름>:/opt/backend/
+ssh ubuntu@<백엔드 Tailscale 이름>
 ```
 
 VM에서 이미지를 빌드하고 컨테이너를 띄운다.
@@ -132,5 +142,6 @@ cd app && docker compose up -d --no-build
 
 ## 7. 나중에 바꿀 것
 
+- 보안 그룹의 22(SSH) 포트는 Tailscale SSH 확인 뒤 닫는다(결정 대기)
 - Caddy(HTTPS)를 앞에 두면 `compose.yaml`의 `ports`를 `127.0.0.1:3000:3000`으로 바꾸고 보안 그룹의 3000을 닫는다
 - 자동 배포(GitHub Actions)는 별도 이슈
