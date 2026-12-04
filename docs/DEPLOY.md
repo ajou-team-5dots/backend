@@ -25,13 +25,18 @@ docker compose version
 - Tailscale 설치·연결(백엔드 VM·DB VM). 실행 뒤 나오는 주소로 브라우저에서 로그인을 승인한다. 내 컴퓨터도 같은 Tailscale 네트워크(tailnet)에 로그인해 있어야 한다
 
 ```bash
+# 백엔드 VM: Tailscale을 사설 경로로만 쓰고 SSH는 일반 키 접속
 curl -fsSL https://tailscale.com/install.sh | sh
 sudo tailscale up
+sudo tailscale set --ssh=false
+
+# DB VM: Tailscale SSH 유지
+curl -fsSL https://tailscale.com/install.sh | sh
+sudo tailscale up --ssh
 ```
 
-- **주의 (Tailscale SSH, 결정 대기)**: 백엔드 VM에 `tailscale up --ssh`가 켜져 있으면 Tailscale IP의 22번 연결을 `tailscaled`가 가로채서 SSH 키가 아니라 tailnet의 `ssh` 규칙으로 허용 여부를 정한다(SSH 키는 쓰이지 않음). 둘 중 하나를 고른다
-  - (가) **Tailscale SSH 끄기**: VM에서 `sudo tailscale set --ssh=false`를 실행한다. 이후 CI와 팀원 모두 `ssh -i <SSH 키> ubuntu@<백엔드 Tailscale IP>`처럼 일반 SSH 키로 접속한다
-  - (나) **Tailscale SSH 유지**: tailnet ACL에 `ssh` 규칙(`src: ["tag:ci"]` → `dst`: 백엔드 VM, `users: ["ubuntu"]`, `action: "accept"`)을 추가한다. 이때 GitHub의 `SSH_PRIVATE_KEY` secret은 실제로는 쓰이지 않는다
+- 백엔드 VM은 Tailscale SSH를 꺼 둔다(켜면 Tailscale IP의 22번을 `tailscaled`가 가로채 SSH 키가 쓰이지 않는다). 사람·CI 모두 `ssh -i <SSH 키> ubuntu@<백엔드 Tailscale IP>`처럼 일반 SSH 키로 접속한다
+- DB VM은 Tailscale SSH를 유지해 키 없이 `ssh <사용자>@<DB Tailscale 이름>`으로 접속한다
 - `CLICKHOUSE_URL`은 그대로 DB의 **VPC 사설 IP**를 쓴다(Tailscale 주소 아님)
 - 접속이 안 되면 내 컴퓨터에서 `tailscale status`로 두 VM(`<백엔드 Tailscale 이름>`, `<DB Tailscale 이름>`)이 보이는지 확인한다
 
@@ -109,9 +114,9 @@ bash deploy-remote.sh ghcr.io/<owner>/5dots-backend:<커밋 SHA>
 
 ### 준비물 체크리스트 (처음 한 번)
 
-- [ ] 배포 전용 SSH 키 만들기(내 컴퓨터): `ssh-keygen -t ed25519 -N '' -C 5dots-backend-deploy -f ./deploy_key` → `deploy_key.pub`를 VM `~ubuntu/.ssh/authorized_keys`에 추가(`ssh ubuntu@<백엔드 Tailscale 이름> 'cat >> ~/.ssh/authorized_keys' < deploy_key.pub`) → 개인 키(`deploy_key`)는 아래 GitHub secret에 넣은 뒤 내 컴퓨터에서 지운다(팀원 개인 키를 재사용하지 않는다)
+- [ ] 배포 전용 SSH 키 만들기(내 컴퓨터): `ssh-keygen -t ed25519 -N '' -C 5dots-backend-deploy -f ./deploy_key` → `deploy_key.pub`를 VM `~ubuntu/.ssh/authorized_keys`에 추가(`ssh -i <내 SSH 키> ubuntu@<백엔드 Tailscale IP> 'cat >> ~/.ssh/authorized_keys' < deploy_key.pub`) → 개인 키(`deploy_key`)는 아래 GitHub secret에 넣은 뒤 내 컴퓨터에서 지운다(팀원 개인 키를 재사용하지 않는다)
 - [ ] VM에 폴더 만들기: `mkdir -p /opt/backend/compose`(`ubuntu` 소유)
-- [ ] Tailscale: tailnet 정책이 `tag:ci` → 백엔드 VM 22번을 허용하는지 확인(지금은 전체 허용) + 1절 주의의 (가)/(나) 중 하나 선택(결정 대기). OAuth client(Auth Keys 쓰기 권한, 태그 `tag:ci`)는 다른 프로젝트와 같은 것을 써도 된다
+- [ ] Tailscale: tailnet 정책이 `tag:ci` → 백엔드 VM 22번을 허용하는지 확인(지금은 전체 허용)하고, 백엔드 VM의 Tailscale SSH는 꺼 둔다(1절). OAuth client(Auth Keys 쓰기 권한, 태그 `tag:ci`)는 다른 프로젝트와 같은 것을 써도 된다
 - [ ] GitHub 저장소에 `production` environment 만들기(승인자·허용 브랜치는 선택) 후 secrets 5개 등록: `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`, `SSH_PRIVATE_KEY`(위 개인 키 전체), `SSH_HOST`(백엔드 **Tailscale IP**), `SSH_USER`(`ubuntu`). 앞 방식의 `DEPLOY_HOST`는 더 이상 쓰지 않는다
 - [ ] GHCR 패키지 `5dots-backend`: 첫 빌드 때 생긴다. 패키지 설정에서 비공개(private)로 둔다
 - [ ] VM의 `/opt/backend/.env`는 지금처럼 사람이 직접 관리(2절)
@@ -172,7 +177,6 @@ unset REVALIDATE_TOKEN
 ssh -i <SSH 키> ubuntu@<백엔드 Tailscale IP> 'bash /opt/backend/compose/deploy-remote.sh --rollback'
 ```
 
-- Tailscale SSH를 유지하는 경우(1절 주의 (나))에는 `-i <SSH 키>` 없이 `ubuntu@<백엔드 Tailscale 이름>`으로 실행한다
 - 특정 커밋으로 되돌리려면 VM에서 `cd /opt/backend/compose && bash deploy-remote.sh ghcr.io/<owner>/5dots-backend:<커밋 SHA>`를 실행한다(`Run workflow`는 고른 브랜치의 최신 커밋을 배포하므로 옛 커밋에는 이 방법을 쓴다)
 
 ### 스크립트 없이 할 때
