@@ -1,11 +1,11 @@
 # 배포
 
-지금은 **내부 테스트**용이다. HTTP로 띄우고, VM 보안 그룹은 팀원 IP만 3000 포트에 연다. HTTPS(Caddy)는 이번 범위가 아니며 나중에 붙인다.
+백엔드 VM 앞단은 nginx(80/443)와 certbot으로 HTTPS를 붙이고, 앱은 `127.0.0.1:3000`에만 열어 외부에서 3000 포트로는 닿지 않는다. Vercel(Next 서버)은 `https://<API 도메인>`으로 호출한다.
 
 ## 1. VM 준비 (처음 한 번)
 
 - VM: Ubuntu 24.04 arm64, `t4g.small`, ClickHouse DB와 **같은 VPC**에 둔다
-- 보안 그룹: 3000 포트는 팀원 IP만 연다(Vercel → 백엔드 3000 포트는 Tailscale을 거치지 않는다). 22(SSH) 포트는 현재 열려 있으며 Tailscale 접속 확인 뒤 닫을 예정(결정 대기)이다. DB 보안 그룹의 8123 포트는 이 VM의 보안 그룹에서만 받는다([ENV.md](./ENV.md#4-운영-ec2) 4절 참고)
+- 보안 그룹: 80·443 포트를 연다(certbot 발급·갱신에 80 포트가 필요하다). 3000 포트는 닫는다. 22(SSH) 포트는 현재 열려 있으며 Tailscale 접속 확인 뒤 닫을 예정(결정 대기)이다. DB 보안 그룹의 8123 포트는 이 VM의 보안 그룹에서만 받는다([ENV.md](./ENV.md#4-운영-ec2) 4절 참고)
 - Docker Engine과 compose 플러그인을 설치한다(Docker 공식 apt 저장소)
 
 ```bash
@@ -63,7 +63,39 @@ nano /opt/backend/.env   # 키를 적는다
 - Ghostty 같은 터미널에서 접속해 `nano`가 `Error opening terminal`로 열리지 않으면 `TERM=xterm-256color nano /opt/backend/.env`로 연다(root 소유 파일이면 `sudo TERM=xterm-256color nano /opt/backend/.env`)
 - 배포는 이 파일을 건드리지 않는다. 값을 바꾸면 파일을 고치고 `/opt/backend/compose`에서 `docker compose up -d --no-build`로 다시 띄운다(`restart`는 `env_file` 변경을 반영하지 않는다)
 
-## 3. 수동 배포
+## 3. HTTPS (nginx·certbot) (처음 한 번)
+
+앱 컨테이너는 `127.0.0.1:3000`에만 열리고(로컬 개발은 그대로 `http://localhost:3000`), 외부 요청은 VM의 nginx가 80·443 포트로 받아 프록시한다.
+
+```bash
+sudo apt-get install -y nginx certbot python3-certbot-nginx
+```
+
+`/etc/nginx/sites-available/<이름>`을 만들고 `/etc/nginx/sites-enabled/`로 심볼릭 링크를 건 뒤 반영한다.
+
+```nginx
+server {
+    server_name <API 도메인>;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+```bash
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d <API 도메인>   # 80→443 리디렉션 선택
+```
+
+- DNS A 레코드가 VM 공인 IP(Elastic IP)를 가리켜야 하고, 보안 그룹 80 포트가 열려 있어야 인증서 발급과 갱신이 된다
+- 갱신은 certbot 패키지의 `certbot.timer`가 자동으로 한다. 확인은 `systemctl list-timers certbot.timer`, 시험은 `sudo certbot renew --dry-run`
+- 확인: `curl -s https://<API 도메인>/health` → `{"status":"ok"}`
+
+## 4. 수동 배포
 
 이미지는 CI만 빌드해 GHCR(`ghcr.io/<owner>/5dots-backend`)에 올린다. VM에서는 빌드하지 않고 pull만 한다. 보통은 GitHub Actions 화면에서 `Run workflow`(브랜치 선택)로 배포한다. 로컬(내 컴퓨터)에서 개발할 때는 그대로 `docker compose up --build`를 쓴다(`APP_IMAGE`가 없으면 로컬 `5dots-backend:latest`를 사용한다).
 
@@ -76,14 +108,30 @@ bash deploy-remote.sh ghcr.io/<owner>/5dots-backend:<커밋 SHA>
 
 ### VM 폴더 구조
 
-| 경로                                   | 역할                                   | 관리 주체                  |
-| -------------------------------------- | -------------------------------------- | -------------------------- |
-| `/opt/backend/.env`                    | 비밀 값(`CLICKHOUSE_*`, `API_KEYS` 등) | 사람(배포가 건드리지 않음) |
-| `/opt/backend/compose/compose.yaml`    | compose 설정                           | 배포마다 복사              |
-| `/opt/backend/compose/.env`            | `APP_IMAGE=<이미지>:<SHA>` 한 줄만     | 배포 스크립트가 기록       |
-| `/opt/backend/compose/.deployed-image` | 지금 실행 중인 이미지 기록             | 배포 스크립트가 기록       |
-| `/opt/backend/compose/.previous-image` | 직전 이미지 기록                       | 배포 스크립트가 기록       |
-| `/opt/backend/compose/.deploy.lock`    | 동시 배포 방지 잠금                    | 배포 스크립트가 사용       |
+| 경로                                         | 역할                                   | 관리 주체                  |
+| -------------------------------------------- | -------------------------------------- | -------------------------- |
+| `/opt/backend/.env`                          | 비밀 값(`CLICKHOUSE_*`, `API_KEYS` 등) | 사람(배포가 건드리지 않음) |
+| `/opt/backend/compose/compose.yaml`          | compose 설정                           | 배포마다 복사              |
+| `/opt/backend/compose/compose.override.yaml` | VM 전용 추가 설정(선택, 마운트 등)     | 사람(배포가 건드리지 않음) |
+| `/opt/backend/compose/.env`                  | `APP_IMAGE=<이미지>:<SHA>` 한 줄만     | 배포 스크립트가 기록       |
+| `/opt/backend/compose/.deployed-image`       | 지금 실행 중인 이미지 기록             | 배포 스크립트가 기록       |
+| `/opt/backend/compose/.previous-image`       | 직전 이미지 기록                       | 배포 스크립트가 기록       |
+| `/opt/backend/compose/.deploy.lock`          | 동시 배포 방지 잠금                    | 배포 스크립트가 사용       |
+
+### VM 전용 override (선택)
+
+override 파일(`compose.override.yaml`)은 **실행하는 `compose.yaml`과 같은 폴더**에 둔다. `docker compose`가 `-f` 없이 실행될 때 같은 폴더의 override를 자동으로 합치기 때문이다. 자동·스크립트 배포는 `/opt/backend/compose/compose.override.yaml`, 옛 수동 방식(`/opt/backend/app`)으로 띄울 때는 `/opt/backend/app/compose.override.yaml`을 쓴다. 배포는 `compose.yaml`만 복사하고 override 파일은 덮거나 지우지 않으며, 파일이 있으면 `[deploy] compose.override.yaml 함께 적용` 로그를 남긴다.
+
+```yaml
+services:
+  backend:
+    volumes:
+      - /opt/backend/<데이터 폴더>:/<컨테이너 경로>:ro
+    environment:
+      <키>: <값>
+```
+
+- 비밀 값은 override가 아니라 `/opt/backend/.env`에 둔다
 
 ### `deploy-remote.sh`가 하는 일
 
@@ -100,7 +148,7 @@ bash deploy-remote.sh ghcr.io/<owner>/5dots-backend:<커밋 SHA>
 - 컨테이너는 `restart: unless-stopped`라 VM이 재부팅돼도 다시 뜬다
 - 로그는 `json-file`로 10MB씩 3개까지만 남는다
 
-## 4. 자동 배포 (GitHub Actions)
+## 5. 자동 배포 (GitHub Actions)
 
 `.github/workflows/deploy.yml`이 검증·이미지 빌드·GHCR push·VM pull을 순서대로 실행한다.
 
@@ -109,7 +157,7 @@ bash deploy-remote.sh ghcr.io/<owner>/5dots-backend:<커밋 SHA>
 - **3단계 job**:
   1. **verify**: `pnpm check`와 `pnpm build`
   2. **build**: GitHub arm64 러너(`ubuntu-24.04-arm`)에서 이미지를 빌드해 `ghcr.io/<owner>/5dots-backend`에 `<커밋 SHA>`와 `latest` 태그로 push
-  3. **deploy**(`environment: production`): 러너가 Tailscale 임시 노드(`tag:ci`)로 tailnet에 들어가 VM의 **Tailscale IP로 일반 SSH 키 접속** → `compose.yaml`과 `scripts/deploy-remote.sh`를 `/opt/backend/compose/`로 `scp` → `deploy-remote.sh --login` 실행 → VM 안에서 `curl localhost:3000/health` 확인
+  3. **deploy**(`environment: production`): 러너가 Tailscale 임시 노드(`tag:ci`)로 tailnet에 들어가 VM의 **Tailscale IP로 일반 SSH 키 접속** → `compose.yaml`과 `scripts/deploy-remote.sh`를 `/opt/backend/compose/`로 `scp` → `deploy-remote.sh --login` 실행 → VM 안에서 `curl localhost:3000/health` 확인(공개 도메인을 저장소에 쓰지 않기 위해 VM 안에서 확인한다)
 - **GHCR pull 토큰**: `deploy` job의 `GITHUB_TOKEN`(`packages: read`, job 동안만 유효)을 **ssh 표준 입력으로만** 넘긴다(명령줄로 넘기면 VM의 `ps`에 보인다). VM은 pull 뒤 바로 로그아웃한다
 
 ### 준비물 체크리스트 (처음 한 번)
@@ -128,11 +176,12 @@ bash deploy-remote.sh ghcr.io/<owner>/5dots-backend:<커밋 SHA>
 
 ### 옛 방식에서 옮기기 (한 번)
 
+- 첫 자동 배포 전에 `/opt/backend/app/compose.override.yaml`이 있으면 `/opt/backend/compose/`로 복사한다(복사하지 않으면 자동 배포된 컨테이너에 그 마운트·설정이 빠진다). 그 안의 `ports: !override` 줄은 이제 `compose.yaml`이 `127.0.0.1`로 묶으므로 없어도 된다. 옛 폴더는 첫 배포 실패 때 되돌리기용이므로 확인이 끝날 때까지 옛 override도 그대로 둔다
 - compose 프로젝트 이름이 `5dots-backend`로 같아서 새 배포가 옛 `/opt/backend/app` 컨테이너를 그대로 이어받는다
 - 첫 배포는 `.deployed-image`가 없어 자동 되돌리기가 안 되므로, 실패하면 `cd /opt/backend/app && docker compose up -d`로 옛 것을 다시 띄운다
 - 새 방식이 정상 동작하는 것을 확인하면 `/opt/backend/app`, `/opt/backend/app.prev`, `/opt/backend/app.bad`, `/opt/backend/backend.tar.gz`, 옛 `/opt/backend/deploy-remote.sh`는 지워도 된다
 
-## 5. 확인
+## 6. 확인
 
 VM의 `/opt/backend/compose` 폴더에서 `docker compose ps`·`logs`를 실행한다. `/health`만 키 없이 열리고, `/health/db`와 `/encounters/...`는 `x-api-key` 헤더가 필요하다. 키를 셸 기록에 남기지 않도록 먼저 입력받는다.
 
@@ -152,12 +201,12 @@ unset API_KEY
 
 - `docker compose ps`의 STATUS가 `Restarting`이면 `docker compose logs --tail 50 backend`로 원인(`환경 변수 설정 오류: ...` 등)을 본다
 - `curl -H "x-api-key: $API_KEY"`처럼 쓰면 키가 `ps`에 잠깐 보이므로 `printf ... | curl -H @-`로 넘긴다
-- 팀원 PC에서는 `http://<VM 주소>:3000/health`(키 없이)로 확인한다. 다른 경로를 브라우저 주소창으로 열면 401이 정상이다
+- 팀원 PC에서는 `https://<API 도메인>/health`(키 없이)로 확인한다. 다른 경로를 브라우저 주소창으로 열면 401이 정상이다
 - 401이면 볼 것: 헤더 이름(`x-api-key`), `.env`의 `API_KEYS`와 같은 값인지, 앞뒤 공백
 - `/health/db`가 503이면 볼 것: `.env`의 `CLICKHOUSE_URL`(사설 IP인지), DB 보안 그룹이 이 VM 보안 그룹을 허용하는지, 계정·비밀번호
 - 환경 변수가 없거나 틀리면 컨테이너가 바로 멈추고 로그에 **키 이름만** 나온다(`환경 변수 설정 오류: ...`)
 
-## 6. ClickHouse 적재 뒤 캐시 비우기
+## 7. ClickHouse 적재 뒤 캐시 비우기
 
 ClickHouse 적재 뒤에는 캐시를 비워야 새 데이터와 새 몬스터 목록이 보인다(안 하면 `CACHE_TTL_MS`, 기본 1시간 뒤). **미리 계산 JSON(Python 배치 결과)은 이미지에 들어 있으므로** `data/precomputed`에 커밋한 뒤 `main`에 머지해 자동 배포(또는 `Run workflow`)로 반영한다(새 컨테이너라 캐시도 비어 있다).
 
@@ -169,7 +218,7 @@ unset REVALIDATE_TOKEN
 
 - 토큰이 없거나 틀리면 401. API 키로는 비울 수 없다. 자세한 것은 [ENV.md](./ENV.md#1-키-목록) 1절
 
-## 7. 되돌리기
+## 8. 되돌리기
 
 직전 이미지(`.previous-image`)로 다시 시작한다. 직전 이미지는 VM에 남겨 두므로 GHCR 로그인 없이 되며, 한 번 더 실행하면 다시 앞으로 돌아온다.
 
@@ -189,8 +238,6 @@ nano .env   # APP_IMAGE=ghcr.io/<owner>/5dots-backend:<커밋 SHA>
 docker compose up -d --no-build --wait
 ```
 
-## 8. 나중에 바꿀 것
+## 9. 나중에 바꿀 것
 
 - 보안 그룹의 22(SSH) 포트는 Tailscale 접속 확인 뒤 닫는다(결정 대기)
-- Caddy(HTTPS)를 앞에 두면 `compose.yaml`의 `ports`를 `127.0.0.1:3000:3000`으로 바꾸고 보안 그룹의 3000을 닫는다
-- HTTPS(nginx)가 앞에 생기면 `deploy.yml`의 헬스 체크를 공개 주소(`https://<API 도메인>/health`)로 바꾼다

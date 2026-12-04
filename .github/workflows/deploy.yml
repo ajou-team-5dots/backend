@@ -124,8 +124,8 @@ jobs:
             "bash /opt/backend/compose/deploy-remote.sh --login '${GHCR_USER}' '${APP_IMAGE}'"
 
       - name: Health check
-        # No public HTTPS address yet, so ask from inside the VM. Once nginx/HTTPS is in front,
-        # replace this with: curl -fsS https://<api domain>/health
+        # Asked from inside the VM: the app listens on loopback only, behind nginx. The public
+        # https://<api domain>/health also works but would put the domain in this public repo.
         run: |
           ssh -i ~/.ssh/deploy_key "${SSH_USER}@${SSH_HOST}" \
             'curl -fsS --retry 5 --retry-delay 3 --retry-all-errors http://localhost:3000/health'
