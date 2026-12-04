@@ -5,7 +5,7 @@
 ## 1. VM 준비 (처음 한 번)
 
 - VM: Ubuntu 24.04 arm64, `t4g.small`, ClickHouse DB와 **같은 VPC**에 둔다
-- 보안 그룹: 3000 포트는 팀원 IP만 연다(Vercel → 백엔드 3000 포트는 Tailscale을 거치지 않는다). 22(SSH) 포트는 현재 열려 있으며 Tailscale SSH 확인 뒤 닫을 예정(결정 대기)이다. DB 보안 그룹의 8123 포트는 이 VM의 보안 그룹에서만 받는다([ENV.md](./ENV.md#4-운영-ec2) 4절 참고)
+- 보안 그룹: 3000 포트는 팀원 IP만 연다(Vercel → 백엔드 3000 포트는 Tailscale을 거치지 않는다). 22(SSH) 포트는 현재 열려 있으며 Tailscale 접속 확인 뒤 닫을 예정(결정 대기)이다. DB 보안 그룹의 8123 포트는 이 VM의 보안 그룹에서만 받는다([ENV.md](./ENV.md#4-운영-ec2) 4절 참고)
 - Docker Engine과 compose 플러그인을 설치한다(Docker 공식 apt 저장소)
 
 ```bash
@@ -21,14 +21,17 @@ sudo usermod -aG docker "$USER"   # 다시 로그인해야 적용
 docker compose version
 ```
 
-- 주의: `t4g.small`은 메모리 2GB다. 서버에서 이미지를 빌드하다 메모리가 모자라 멈추면 스왑을 1~2GB 잡는다
-- Tailscale 설치·연결(백엔드 VM·DB VM). 실행 뒤 나오는 주소로 브라우저에서 로그인을 승인한다. Tailscale SSH를 쓰므로 pem 키(`-i <SSH 키>`)가 필요 없고, 내 컴퓨터도 같은 Tailscale 네트워크(tailnet)에 로그인해 있어야 한다
+- 메모리: `t4g.small`은 메모리 2GB지만 VM에서 이미지를 빌드하지 않고 pull만 하므로 스왑은 보통 필요 없다
+- Tailscale 설치·연결(백엔드 VM·DB VM). 실행 뒤 나오는 주소로 브라우저에서 로그인을 승인한다. 내 컴퓨터도 같은 Tailscale 네트워크(tailnet)에 로그인해 있어야 한다
 
 ```bash
 curl -fsSL https://tailscale.com/install.sh | sh
-sudo tailscale up --ssh
+sudo tailscale up
 ```
 
+- **주의 (Tailscale SSH, 결정 대기)**: 백엔드 VM에 `tailscale up --ssh`가 켜져 있으면 Tailscale IP의 22번 연결을 `tailscaled`가 가로채서 SSH 키가 아니라 tailnet의 `ssh` 규칙으로 허용 여부를 정한다(SSH 키는 쓰이지 않음). 둘 중 하나를 고른다
+  - (가) **Tailscale SSH 끄기**: VM에서 `sudo tailscale set --ssh=false`를 실행한다. 이후 CI와 팀원 모두 `ssh -i <SSH 키> ubuntu@<백엔드 Tailscale IP>`처럼 일반 SSH 키로 접속한다
+  - (나) **Tailscale SSH 유지**: tailnet ACL에 `ssh` 규칙(`src: ["tag:ci"]` → `dst`: 백엔드 VM, `users: ["ubuntu"]`, `action: "accept"`)을 추가한다. 이때 GitHub의 `SSH_PRIVATE_KEY` secret은 실제로는 쓰이지 않는다
 - `CLICKHOUSE_URL`은 그대로 DB의 **VPC 사설 IP**를 쓴다(Tailscale 주소 아님)
 - 접속이 안 되면 내 컴퓨터에서 `tailscale status`로 두 VM(`<백엔드 Tailscale 이름>`, `<DB Tailscale 이름>`)이 보이는지 확인한다
 
@@ -53,60 +56,80 @@ nano /opt/backend/.env   # 키를 적는다
 - 값은 **팀 비밀번호 관리자**에서 받는다. 메신저·Notion·GitHub(Secrets 포함)에 두지 않는다
 - 파일 주인은 `docker compose`를 실행하는 사용자다. `docker compose`는 `env_file`을 실행한 사용자 권한으로 읽으므로, root 소유 600이면 `open /opt/backend/.env: permission denied`로 실패한다. 위 `chown`으로 소유자만 바꾸고 권한은 600을 유지한다
 - Ghostty 같은 터미널에서 접속해 `nano`가 `Error opening terminal`로 열리지 않으면 `TERM=xterm-256color nano /opt/backend/.env`로 연다(root 소유 파일이면 `sudo TERM=xterm-256color nano /opt/backend/.env`)
-- 배포는 이 파일을 건드리지 않는다. 값을 바꾸면 파일을 고치고 `/opt/backend/app`에서 `docker compose up -d`로 다시 띄운다(`restart`는 `env_file` 변경을 반영하지 않는다)
+- 배포는 이 파일을 건드리지 않는다. 값을 바꾸면 파일을 고치고 `/opt/backend/compose`에서 `docker compose up -d --no-build`로 다시 띄운다(`restart`는 `env_file` 변경을 반영하지 않는다)
 
 ## 3. 수동 배포
 
-로컬(내 컴퓨터)에서 배포할 커밋을 묶어 원격 배포 스크립트(`scripts/deploy-remote.sh`)와 함께 보내고 실행한다. `git archive`는 커밋된 파일만 담으므로 `.env`는 들어가지 않는다. Tailscale SSH를 쓰므로 `-i <SSH 키>`는 필요 없다.
+이미지는 CI만 빌드해 GHCR(`ghcr.io/<owner>/5dots-backend`)에 올린다. VM에서는 빌드하지 않고 pull만 한다. 보통은 GitHub Actions 화면에서 `Run workflow`(브랜치 선택)로 배포한다. 로컬(내 컴퓨터)에서 개발할 때는 그대로 `docker compose up --build`를 쓴다(`APP_IMAGE`가 없으면 로컬 `5dots-backend:latest`를 사용한다).
+
+VM에서 직접 특정 커밋 이미지를 배포하려면 `/opt/backend/compose`에서 `deploy-remote.sh`를 실행한다(VM이 GHCR에 로그인돼 있어야 한다: `read:packages` 권한 토큰으로 `docker login ghcr.io` 한 번).
 
 ```bash
-git archive --format=tar.gz -o backend.tar.gz <브랜치 또는 커밋>
-scp backend.tar.gz scripts/deploy-remote.sh ubuntu@<백엔드 Tailscale 이름>:/opt/backend/
-ssh ubuntu@<백엔드 Tailscale 이름> 'bash /opt/backend/deploy-remote.sh'
+cd /opt/backend/compose
+bash deploy-remote.sh ghcr.io/<owner>/5dots-backend:<커밋 SHA>
 ```
 
-`deploy-remote.sh`가 VM에서 하는 일은 다음과 같다.
+### VM 폴더 구조
 
-1. `/opt/backend/.deploy.lock`으로 동시 배포를 막고, `/opt/backend/.env`가 없으면 시작하지 않는다(`.env`는 건드리지 않는다)
-2. `app.new`에 소스를 풀고 지금 이미지를 `5dots-backend:prev`로 태그한 뒤 `docker compose build`를 실행한다. **빌드가 실패하면 지금 도는 컨테이너와 `app`은 그대로 두고 실패로 끝난다**
-3. 빌드가 성공하면 `app`을 `app.prev`로 옮기고 `app.new`를 `app`으로 바꾼 뒤 `docker compose up -d`를 실행한다
-4. `http://127.0.0.1:3000/health`를 2초 간격으로 최대 45번(약 90초) 확인한다. 응답이 없으면 최근 로그 30줄을 보여 주고 직전 이미지·소스로 자동 되돌린 뒤 실패로 끝난다(첫 배포처럼 `app.prev`가 없으면 되돌리지 못하고 실패로만 끝난다)
-5. 확인이 끝나면 태그 없는 옛 이미지와 7일 넘은 빌드 캐시를 정리한다
+| 경로                                   | 역할                                   | 관리 주체                  |
+| -------------------------------------- | -------------------------------------- | -------------------------- |
+| `/opt/backend/.env`                    | 비밀 값(`CLICKHOUSE_*`, `API_KEYS` 등) | 사람(배포가 건드리지 않음) |
+| `/opt/backend/compose/compose.yaml`    | compose 설정                           | 배포마다 복사              |
+| `/opt/backend/compose/.env`            | `APP_IMAGE=<이미지>:<SHA>` 한 줄만     | 배포 스크립트가 기록       |
+| `/opt/backend/compose/.deployed-image` | 지금 실행 중인 이미지 기록             | 배포 스크립트가 기록       |
+| `/opt/backend/compose/.previous-image` | 직전 이미지 기록                       | 배포 스크립트가 기록       |
+| `/opt/backend/compose/.deploy.lock`    | 동시 배포 방지 잠금                    | 배포 스크립트가 사용       |
 
-- 소스는 `/opt/backend/app`, 비밀 값은 `/opt/backend/.env`다. 둘을 나눠 두어 배포가 `.env`를 지우지 않는다
-- 직전 배포의 소스는 `/opt/backend/app.prev`, 이미지는 `5dots-backend:prev`로 하나씩 남는다
-- compose 프로젝트 이름은 `5dots-backend`로 고정돼 있어 `app`과 `app.prev` 어느 폴더에서 실행해도 같은 컨테이너를 다룬다
-- 프로젝트 이름을 고정하기 전 버전으로 이미 띄운 VM은, 이 버전을 처음 배포하기 전에 한 번만 `cd /opt/backend/app && docker compose -p app down`으로 옛 컨테이너를 내린다(안 하면 3000 포트가 겹친다)
+### `deploy-remote.sh`가 하는 일
+
+`bash deploy-remote.sh [--login <user>] <image>` 순서:
+
+1. `/opt/backend/compose/.deploy.lock`으로 VM 내 동시 배포를 막고, `/opt/backend/.env`가 없으면 중단한다(`.env`는 건드리지 않는다)
+2. `--login`이 있으면 표준 입력으로 받은 토큰으로 `ghcr.io`에 로그인하고(종료 시 자동 로그아웃), 이미지를 `docker pull`한다(실패하면 서비스는 그대로 두고 끝난다)
+3. `compose/.env`에 `APP_IMAGE`를 쓰고 `docker compose up -d --no-build --wait`로 컨테이너를 띄운다(compose healthcheck = 컨테이너 안 `/health`, 시작 중 2초마다 확인, 최대 120초)
+4. healthy가 되지 않으면 최근 로그 30줄을 보여 주고 **직전 이미지로 자동 되돌린 뒤** 실패로 끝난다(첫 배포처럼 `.deployed-image`가 없으면 되돌리지 못하고 실패로만 끝난다)
+5. 성공하면 `.previous-image`·`.deployed-image`를 갱신하고, 지금·직전 이미지를 제외한 옛 이미지를 삭제한다
+
+- compose 프로젝트 이름은 `5dots-backend`로 고정돼 있다
 - 컨테이너는 읽기 전용 파일 시스템(`/tmp`만 쓰기 가능), 모든 Linux capability 제거, `no-new-privileges`로 돈다
 - 컨테이너는 `restart: unless-stopped`라 VM이 재부팅돼도 다시 뜬다
 - 로그는 `json-file`로 10MB씩 3개까지만 남는다
 
 ## 4. 자동 배포 (GitHub Actions)
 
-`.github/workflows/deploy.yml`이 3절과 같은 원격 배포 스크립트를 Tailscale SSH로 실행한다.
+`.github/workflows/deploy.yml`이 검증·이미지 빌드·GHCR push·VM pull을 순서대로 실행한다.
 
-- **실행 조건**: `main`에 push되거나 Actions 화면에서 직접 실행(`workflow_dispatch`, 브랜치 선택 가능)할 때만 돈다. `pull_request`에서는 돌지 않아 fork PR이 닿을 수 없다
-- **권한·동시성·환경**: 권한은 `contents: read`만 쓰고, 동시 실행 그룹(`deploy-prod`)으로 한 번에 하나만 돌린다(진행 중인 배포를 취소하지 않고 다음 실행이 기다린다). `environment: production`에서 돌며 승인자·허용 브랜치는 GitHub 환경 설정에서 정한다
-- **순서**: 코드 체크아웃 → Tailscale 임시 노드(`tag:ci`, OAuth client) 연결 → `git archive`로 커밋 묶기 → `backend.tar.gz`와 `scripts/deploy-remote.sh`를 VM `/opt/backend/`로 `scp` → Tailscale SSH(사용자 `ubuntu`, pem 키 없음)로 `bash /opt/backend/deploy-remote.sh /opt/backend/backend.tar.gz` 실행
-- **호스트 이름 보호**: 대상 VM 이름은 variable이 아니라 GitHub **secret `DEPLOY_HOST`**로 둔다. 공개 저장소의 Actions 로그는 누구나 볼 수 있어 secret으로 두어야 로그에서 가려진다
+- **실행 조건**: `main`에 push되거나 Actions 화면에서 직접 실행(`workflow_dispatch`, 브랜치 선택 가능)할 때만 돈다. `pull_request`에서는 돌지 않아 fork PR이 이미지를 push하거나 VM에 닿을 수 없다
+- **동시성·고정**: 동시 실행 그룹(`deploy-prod`)으로 한 번에 하나만 돌린다(진행 중인 배포를 취소하지 않고 다음 실행이 기다린다). 모든 GitHub Action은 커밋 SHA로 고정돼 있다
+- **3단계 job**:
+  1. **verify**: `pnpm check`와 `pnpm build`
+  2. **build**: GitHub arm64 러너(`ubuntu-24.04-arm`)에서 이미지를 빌드해 `ghcr.io/<owner>/5dots-backend`에 `<커밋 SHA>`와 `latest` 태그로 push
+  3. **deploy**(`environment: production`): 러너가 Tailscale 임시 노드(`tag:ci`)로 tailnet에 들어가 VM의 **Tailscale IP로 일반 SSH 키 접속** → `compose.yaml`과 `scripts/deploy-remote.sh`를 `/opt/backend/compose/`로 `scp` → `deploy-remote.sh --login` 실행 → VM 안에서 `curl localhost:3000/health` 확인
+- **GHCR pull 토큰**: `deploy` job의 `GITHUB_TOKEN`(`packages: read`, job 동안만 유효)을 **ssh 표준 입력으로만** 넘긴다(명령줄로 넘기면 VM의 `ps`에 보인다). VM은 pull 뒤 바로 로그아웃한다
 
 ### 준비물 체크리스트 (처음 한 번)
 
-- [ ] Tailscale ACL: `tagOwners`에 `tag:ci`, `tag:server`를 두고, `ssh` 규칙에 `src: ["tag:ci"]`, `dst: ["tag:server"]`, `users: ["ubuntu"]`, `action: "accept"` 추가
-- [ ] 백엔드 VM을 `tag:server`로 다시 올리기: `sudo tailscale up --ssh --advertise-tags=tag:server --hostname=<백엔드 Tailscale 이름>`
-- [ ] Tailscale OAuth client 생성: Auth Keys 쓰기 권한, 태그 `tag:ci`
-- [ ] GitHub 저장소에 `production` environment 만들기(승인자·허용 브랜치는 선택) 후 secrets 3개 등록: `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`, `DEPLOY_HOST`(값은 `<백엔드 Tailscale 이름>`)
+- [ ] 배포 전용 SSH 키 만들기(내 컴퓨터): `ssh-keygen -t ed25519 -N '' -C 5dots-backend-deploy -f ./deploy_key` → `deploy_key.pub`를 VM `~ubuntu/.ssh/authorized_keys`에 추가(`ssh ubuntu@<백엔드 Tailscale 이름> 'cat >> ~/.ssh/authorized_keys' < deploy_key.pub`) → 개인 키(`deploy_key`)는 아래 GitHub secret에 넣은 뒤 내 컴퓨터에서 지운다(팀원 개인 키를 재사용하지 않는다)
+- [ ] VM에 폴더 만들기: `mkdir -p /opt/backend/compose`(`ubuntu` 소유)
+- [ ] Tailscale: tailnet 정책이 `tag:ci` → 백엔드 VM 22번을 허용하는지 확인(지금은 전체 허용) + 1절 주의의 (가)/(나) 중 하나 선택(결정 대기). OAuth client(Auth Keys 쓰기 권한, 태그 `tag:ci`)는 다른 프로젝트와 같은 것을 써도 된다
+- [ ] GitHub 저장소에 `production` environment 만들기(승인자·허용 브랜치는 선택) 후 secrets 5개 등록: `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`, `SSH_PRIVATE_KEY`(위 개인 키 전체), `SSH_HOST`(백엔드 **Tailscale IP**), `SSH_USER`(`ubuntu`). 앞 방식의 `DEPLOY_HOST`는 더 이상 쓰지 않는다
+- [ ] GHCR 패키지 `5dots-backend`: 첫 빌드 때 생긴다. 패키지 설정에서 비공개(private)로 둔다
 - [ ] VM의 `/opt/backend/.env`는 지금처럼 사람이 직접 관리(2절)
 
 ### 실패했을 때 볼 것
 
-- Actions 로그에서 `[deploy]`로 시작하는 줄을 먼저 본다. 어느 단계에서 멈췄는지, 빌드 실패인지 `/health` 실패인지 바로 나온다
-- `/health` 응답이 없어 실패한 경우 로그에 컨테이너 최근 30줄과 자동 되돌리기 결과가 함께 남는다. 첫 배포처럼 `app.prev`가 없으면 자동 되돌리기 없이 실패로만 끝난다
-- 더 긴 로그가 필요하면 VM에 접속해 `/opt/backend/app`에서 `docker compose logs --tail 100 backend`를 본다
+- Actions 로그에서 `[deploy]`로 시작하는 줄을 먼저 본다. pull 실패인지 healthy 실패인지, 자동 되돌리기 결과가 바로 나온다
+- 자세한 로그가 필요하면 VM에 접속해 `cd /opt/backend/compose && docker compose logs --tail 100 backend`를 본다
+
+### 옛 방식에서 옮기기 (한 번)
+
+- compose 프로젝트 이름이 `5dots-backend`로 같아서 새 배포가 옛 `/opt/backend/app` 컨테이너를 그대로 이어받는다
+- 첫 배포는 `.deployed-image`가 없어 자동 되돌리기가 안 되므로, 실패하면 `cd /opt/backend/app && docker compose up -d`로 옛 것을 다시 띄운다
+- 새 방식이 정상 동작하는 것을 확인하면 `/opt/backend/app`, `/opt/backend/app.prev`, `/opt/backend/app.bad`, `/opt/backend/backend.tar.gz`, 옛 `/opt/backend/deploy-remote.sh`는 지워도 된다
 
 ## 5. 확인
 
-`/health`만 키 없이 열리고, `/health/db`와 `/encounters/...`는 `x-api-key` 헤더가 필요하다. 키를 셸 기록에 남기지 않도록 먼저 입력받는다.
+VM의 `/opt/backend/compose` 폴더에서 `docker compose ps`·`logs`를 실행한다. `/health`만 키 없이 열리고, `/health/db`와 `/encounters/...`는 `x-api-key` 헤더가 필요하다. 키를 셸 기록에 남기지 않도록 먼저 입력받는다.
 
 ```bash
 read -rs API_KEY   # 키를 붙여 넣고 Enter (화면과 셸 기록에 남지 않는다)
@@ -131,7 +154,7 @@ unset API_KEY
 
 ## 6. ClickHouse 적재 뒤 캐시 비우기
 
-ClickHouse 적재 뒤에는 캐시를 비워야 새 데이터와 새 몬스터 목록이 보인다(안 하면 `CACHE_TTL_MS`, 기본 1시간 뒤). **미리 계산 JSON(Python 배치 결과)은 이미지에 들어 있으므로** `data/precomputed`에 커밋한 뒤 3·4절로 다시 빌드·배포해야 반영된다(새 컨테이너라 캐시도 비어 있다).
+ClickHouse 적재 뒤에는 캐시를 비워야 새 데이터와 새 몬스터 목록이 보인다(안 하면 `CACHE_TTL_MS`, 기본 1시간 뒤). **미리 계산 JSON(Python 배치 결과)은 이미지에 들어 있으므로** `data/precomputed`에 커밋한 뒤 `main`에 머지해 자동 배포(또는 `Run workflow`)로 반영한다(새 컨테이너라 캐시도 비어 있다).
 
 ```bash
 read -rs REVALIDATE_TOKEN   # 토큰을 붙여 넣고 Enter
@@ -143,24 +166,27 @@ unset REVALIDATE_TOKEN
 
 ## 7. 되돌리기
 
-직전 이미지와 그 소스로 돌아가고, 문제 있던 소스는 `app.bad`로 비켜 둔 뒤 `/health`를 확인한다.
+직전 이미지(`.previous-image`)로 다시 시작한다. 직전 이미지는 VM에 남겨 두므로 GHCR 로그인 없이 되며, 한 번 더 실행하면 다시 앞으로 돌아온다.
 
 ```bash
-ssh ubuntu@<백엔드 Tailscale 이름> 'bash /opt/backend/deploy-remote.sh --rollback'
+ssh -i <SSH 키> ubuntu@<백엔드 Tailscale IP> 'bash /opt/backend/compose/deploy-remote.sh --rollback'
 ```
+
+- Tailscale SSH를 유지하는 경우(1절 주의 (나))에는 `-i <SSH 키>` 없이 `ubuntu@<백엔드 Tailscale 이름>`으로 실행한다
+- 특정 커밋으로 되돌리려면 VM에서 `cd /opt/backend/compose && bash deploy-remote.sh ghcr.io/<owner>/5dots-backend:<커밋 SHA>`를 실행한다(`Run workflow`는 고른 브랜치의 최신 커밋을 배포하므로 옛 커밋에는 이 방법을 쓴다)
 
 ### 스크립트 없이 할 때
 
-```bash
-docker image tag 5dots-backend:prev 5dots-backend:latest
-cd /opt/backend
-rm -rf app.bad && mv app app.bad && mv app.prev app    # 문제 있는 소스는 app.bad로 비켜 둔다
-cd app && docker compose up -d --no-build
-```
+`/opt/backend/compose/.env`의 `APP_IMAGE`를 원하는 이미지 태그로 고친 뒤 다시 띄운다.
 
-- 원인을 확인한 뒤 `app.bad`는 지운다. 두 단계 이상 되돌리려면 그 커밋으로 3·4절을 다시 한다
+```bash
+cd /opt/backend/compose
+nano .env   # APP_IMAGE=ghcr.io/<owner>/5dots-backend:<커밋 SHA>
+docker compose up -d --no-build --wait
+```
 
 ## 8. 나중에 바꿀 것
 
-- 보안 그룹의 22(SSH) 포트는 Tailscale SSH 확인 뒤 닫는다(결정 대기)
+- 보안 그룹의 22(SSH) 포트는 Tailscale 접속 확인 뒤 닫는다(결정 대기)
 - Caddy(HTTPS)를 앞에 두면 `compose.yaml`의 `ports`를 `127.0.0.1:3000:3000`으로 바꾸고 보안 그룹의 3000을 닫는다
+- HTTPS(nginx)가 앞에 생기면 `deploy.yml`의 헬스 체크를 공개 주소(`https://<API 도메인>/health`)로 바꾼다

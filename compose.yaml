@@ -1,12 +1,16 @@
-# Server deploy: docker compose up -d --build (see docs/DEPLOY.md).
-# A fixed project name: deploys run from /opt/backend/app and rollbacks from /opt/backend/app.prev,
-# and both must manage the same container (the default name comes from the folder).
+# Server: CI builds the image and pushes it to GHCR; the VM only pulls it (docs/DEPLOY.md).
+#   /opt/backend/compose/compose.yaml   this file, copied by every deploy
+#   /opt/backend/compose/.env           APP_IMAGE=<image>:<commit sha> only, written by the deploy
+#   /opt/backend/.env                   secrets, by hand (env_file below)
+# Laptop: docker compose up --build (APP_IMAGE unset -> local 5dots-backend:latest).
+# A fixed project name, so a VM deployed from the older /opt/backend/app folder hands over the
+# same container instead of starting a second one on port 3000.
 name: 5dots-backend
 
 services:
   backend:
     build: .
-    image: 5dots-backend:latest
+    image: ${APP_IMAGE:-5dots-backend:latest}
     # Created once by hand on the server (chmod 600). Deploys never touch it. See docs/ENV.md.
     # Optional so `docker compose build` / `config` also work on a laptop; without it the app
     # itself stops at startup with the missing key names.
@@ -46,6 +50,8 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
+      # Checks every 2 s while starting, so `up --wait` returns soon after the app is ready.
+      start_interval: 2s
     logging:
       driver: json-file
       options:

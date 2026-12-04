@@ -1,19 +1,21 @@
 #!/usr/bin/env bash
-# Runs ON the backend VM. Same steps as docs/DEPLOY.md sections 3 and 6, used by
-# .github/workflows/deploy.yml and by hand:
+# Runs ON the backend VM, from /opt/backend/compose (next to compose.yaml). Used by
+# .github/workflows/deploy.yml and by hand (docs/DEPLOY.md):
 #
-#   bash deploy-remote.sh [archive]     deploy (default archive: /opt/backend/backend.tar.gz)
-#   bash deploy-remote.sh --rollback    go back to the previous image and source
+#   bash deploy-remote.sh [--login <user>] <image>   pull <image> and start it
+#   bash deploy-remote.sh --rollback                  go back to the image deployed before
 #
-# Deploy: unpack into app.new, build, and only after a successful build swap app.new in and
-# restart. If /health does not answer afterwards, roll back to the previous app and exit 1.
-# /opt/backend/.env is never touched. No `set -x`: the log is public for a public repo's Actions.
+# --login: a GHCR token arrives on stdin (never on the command line, where `ps` would show it);
+# the VM logs in for the pull and logs out again. Without it, a previous `docker login ghcr.io`
+# on the VM is used.
+# The image is never built here. APP_IMAGE goes into compose/.env (that file holds nothing else);
+# the secrets in /opt/backend/.env are never touched. If the new image does not become healthy,
+# the previous one is started again and the script exits 1.
+# No `set -x`: Actions logs are public for this public repo.
 set -euo pipefail
 
-BASE=/opt/backend
-IMAGE=5dots-backend
-HEALTH_URL=http://127.0.0.1:3000/health
-HEALTH_TRIES=45 # x 2 s
+DIR=/opt/backend/compose
+WAIT_SECONDS=120
 
 log() { printf '[deploy] %s\n' "$*"; }
 fail() {
@@ -21,72 +23,74 @@ fail() {
   exit 1
 }
 
-cd "$BASE"
+cd "$DIR"
 # One deploy at a time on this VM (Actions concurrency does not cover a manual run).
-exec 9> "$BASE/.deploy.lock"
+exec 9> "$DIR/.deploy.lock"
 flock -n 9 || fail "다른 배포가 진행 중"
-[ -f "$BASE/.env" ] || fail "/opt/backend/.env 없음 (DEPLOY.md 2절)"
+[ -f /opt/backend/.env ] || fail "/opt/backend/.env 없음 (DEPLOY.md 2절)"
+[ -f compose.yaml ] || fail "compose.yaml 없음"
 
-healthy() {
-  local i
-  for ((i = 0; i < HEALTH_TRIES; i++)); do
-    if curl -fsS -o /dev/null --max-time 3 "$HEALTH_URL"; then
-      return 0
-    fi
-    sleep 2
-  done
-  return 1
+# Starts `image` and waits for the compose healthcheck (GET /health inside the container).
+start() {
+  printf 'APP_IMAGE=%s\n' "$1" > .env
+  docker compose up -d --no-build --wait --wait-timeout "$WAIT_SECONDS"
 }
 
-rollback() {
-  [ -d app.prev ] || fail "되돌릴 app.prev 없음"
-  docker image inspect "$IMAGE:prev" > /dev/null 2>&1 || fail "되돌릴 이미지 $IMAGE:prev 없음"
-  log "직전 이미지와 소스로 되돌림"
-  docker image tag "$IMAGE:prev" "$IMAGE:latest"
-  rm -rf app.bad
-  if [ -d app ]; then
-    mv app app.bad # the failed source, kept for a look
-  fi
-  mv app.prev app
-  (cd app && docker compose up -d --no-build)
-  healthy || fail "되돌린 뒤에도 /health 응답 없음: docker compose logs --tail 50 backend"
-  log "되돌리기 완료 (문제 있던 소스는 app.bad)"
-}
+current() { cat .deployed-image 2> /dev/null || true; }
 
 if [ "${1:-}" = "--rollback" ]; then
-  rollback
+  previous=$(cat .previous-image 2> /dev/null || true)
+  [ -n "$previous" ] || fail "되돌릴 이전 이미지 기록(.previous-image) 없음"
+  log "이전 이미지로 되돌림: ${previous##*:}"
+  start "$previous" || fail "이전 이미지도 healthy가 되지 않음: docker compose logs --tail 50 backend"
+  current > .previous-image
+  printf '%s\n' "$previous" > .deployed-image
+  log "되돌리기 완료"
   exit 0
 fi
 
-ARCHIVE="${1:-$BASE/backend.tar.gz}"
-[ -f "$ARCHIVE" ] || fail "묶음 파일 없음: $(basename "$ARCHIVE")"
-
-log "app.new에 풀기"
-rm -rf app.new
-mkdir app.new
-tar -xzf "$ARCHIVE" -C app.new
-
-# Keep the image now running as :prev for a rollback (none on the very first deploy).
-docker image tag "$IMAGE:latest" "$IMAGE:prev" 2> /dev/null || true
-
-log "이미지 빌드 (실패하면 지금 도는 컨테이너와 app은 그대로)"
-(cd app.new && docker compose build) || fail "빌드 실패: 서비스는 바뀌지 않음"
-
-log "소스 교체와 재시작"
-rm -rf app.prev
-if [ -d app ]; then
-  mv app app.prev
+registry_user=""
+if [ "${1:-}" = "--login" ]; then
+  registry_user="${2:?--login 뒤에 사용자 이름}"
+  shift 2
 fi
-mv app.new app
+image="${1:?배포할 이미지 (예: ghcr.io/<owner>/5dots-backend:<sha>)}"
 
-log "/health 확인"
-if ! (cd app && docker compose up -d) || ! healthy; then
-  log "/health 응답 없음: 직전 배포로 되돌림"
-  (cd app && docker compose logs --tail 30 backend) || true
-  rollback
-  fail "새 버전이 뜨지 않아 직전 버전으로 되돌렸음"
+if [ -n "$registry_user" ]; then
+  # The token is read from stdin and passed on through a pipe only.
+  IFS= read -r token || fail "stdin에 토큰 없음"
+  printf '%s\n' "$token" | docker login ghcr.io -u "$registry_user" --password-stdin > /dev/null
+  unset token
+  trap 'docker logout ghcr.io > /dev/null 2>&1 || true' EXIT
 fi
 
-docker image prune -f > /dev/null                       # untagged old images (:prev stays)
-docker builder prune -f --filter until=168h > /dev/null # build cache older than 7 days
+log "이미지 받기: ${image##*:}"
+docker pull --quiet "$image" > /dev/null || fail "이미지를 받지 못함: 서비스는 바뀌지 않음"
+
+before=$(current)
+log "새 이미지로 시작하고 healthy까지 기다림 (최대 ${WAIT_SECONDS}초)"
+if ! start "$image"; then
+  docker compose logs --tail 30 backend || true
+  if [ -n "$before" ]; then
+    log "직전 이미지로 되돌림: ${before##*:}"
+    start "$before" || fail "직전 이미지도 healthy가 되지 않음"
+    fail "새 이미지가 healthy가 되지 않아 직전 이미지로 되돌렸음"
+  fi
+  fail "새 이미지가 healthy가 되지 않음 (되돌릴 직전 이미지 기록 없음)"
+fi
+
+if [ -n "$before" ] && [ "$before" != "$image" ]; then
+  printf '%s\n' "$before" > .previous-image
+fi
+printf '%s\n' "$image" > .deployed-image
+
+# Keep only the running image and the previous one (--rollback then needs no new login).
+repo="${image%:*}"
+previous=$(cat .previous-image 2> /dev/null || true)
+docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | while read -r ref; do
+  if [ "$ref" != "$image" ] && [ "$ref" != "$previous" ]; then
+    docker image rm "$ref" > /dev/null 2>&1 || true
+  fi
+done
+docker image prune -f > /dev/null 2>&1 || true
 log "배포 완료"
