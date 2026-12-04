@@ -2,6 +2,8 @@
 #   /opt/backend/compose/compose.yaml   this file, copied by every deploy
 #   /opt/backend/compose/.env           APP_IMAGE=<image>:<commit sha> only, written by the deploy
 #   /opt/backend/.env                   secrets, by hand (env_file below)
+#   /opt/backend/compose/compose.override.yaml   optional, VM only, by hand: compose merges it
+#                                       automatically (extra mounts etc.); deploys never touch it
 # Laptop: docker compose up --build (APP_IMAGE unset -> local 5dots-backend:latest).
 # A fixed project name, so a VM deployed from the older /opt/backend/app folder hands over the
 # same container instead of starting a second one on port 3000.
@@ -26,10 +28,11 @@ services:
       PORT: '3000'
       PRECOMPUTED_DIR: /app/data/precomputed
     restart: unless-stopped
-    # Internal test only: the security group admits just the team's IPs on 3000.
-    # Once a reverse proxy (Caddy) sits in front, bind to loopback: "127.0.0.1:3000:3000".
+    # Loopback only: nginx on the VM (80/443, certbot) is the one public way in and proxies to
+    # 127.0.0.1:3000, so port 3000 is never reachable from outside. On a laptop the API is still
+    # at http://localhost:3000.
     ports:
-      - '3000:3000'
+      - '127.0.0.1:3000:3000'
     # The app only reads its files and talks over the network: no writable root filesystem, no
     # Linux capabilities, and no way to gain privileges (setuid) if something gets in.
     read_only: true

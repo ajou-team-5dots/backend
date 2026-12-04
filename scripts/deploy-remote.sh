@@ -29,6 +29,12 @@ exec 9> "$DIR/.deploy.lock"
 flock -n 9 || fail "다른 배포가 진행 중"
 [ -f /opt/backend/.env ] || fail "/opt/backend/.env 없음 (DEPLOY.md 2절)"
 [ -f compose.yaml ] || fail "compose.yaml 없음"
+# Every `docker compose` call below runs here without -f, so compose also merges a VM-only
+# compose.override.yaml when one exists (mounts, port tweaks). Deploys copy compose.yaml only and
+# never overwrite or delete the override.
+if [ -f compose.override.yaml ]; then
+  log "compose.override.yaml 함께 적용"
+fi
 
 # Starts `image` and waits for the compose healthcheck (GET /health inside the container).
 start() {
