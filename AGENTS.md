@@ -7,7 +7,7 @@ AI 코딩 에이전트(Codex 등)를 위한 작업 규칙. 사람용 상세 규�
 - 팀 5dots의 정보디자인 프로젝트 백엔드
 - 주제: 몬스터 밸런스 대시보드. 레벨 디자이너가 의도하지 않은 플레이가 생기는 조건과 전투 상황을 찾도록 돕는다. 판정은 화면이 아니라 사용자가 한다
 - 구조(3-tier): Next.js 화면(Vercel) → **이 NestJS 서버(EC2 Docker, 로직)** → ClickHouse(EC2, 같은 VPC 사설망). ClickHouse 8123 포트는 공개하지 않는다
-- 화면 repo: `ajou-team-5dots/front-demo`
+- 화면 repo: `ajou-team-5dots/frontend`
 
 ## 스택
 
@@ -53,7 +53,7 @@ src/clickhouse/             공유 ClickHouse 클라이언트. ClickHouseService
 src/cache/                  조회 결과 캐시. QueryCacheService.wrap(key, load) (전역)
 src/precomputed/            미리 계산 JSON. PrecomputedService.read(name)
 src/common/                 ZodValidationPipe 등 공용 부품, 기준값 criteria.ts
-src/types/                  응답 타입 (front-demo가 복사해 쓴다. 기준은 여기)
+src/types/                  응답 타입 (frontend가 복사해 쓴다. 기준은 여기)
 src/<기능>/                 기능 하나 = 모듈 하나 (예: health/, encounters/)
   <기능>.module.ts
   <기능>.controller.ts      HTTP 입출력만. 계산하지 않는다
@@ -78,7 +78,7 @@ test/                       e2e 테스트 (DB 없음), test/db/ 실제 DB 테스
 - 운영자 계정(`/su` 사용 계정)은 기본 제외한다
 - 채팅 원문, 지갑 주소(`playerId`, `actorId`, `sourceActor`, `targetAddress`)를 응답, 코드, 커밋, 로그 어디에도 노출하지 않는다
 - 이탈률·리텐션 지표를 만들지 않는다
-- 화면용 조회는 기초 표(`encounters`, `player_deaths`, `ability_events`)와 미리 계산 JSON만 쓴다. 원시 `game_events`는 화면용으로 조회하지 않는다
+- 화면용 조회는 `mart` 집계표(`mart.daily_*`·`mart.meta_*`·`mart.data_version`, 매일 KST 04:00 갱신), 기초 표(`encounters`, `player_deaths`, `ability_events`), 미리 계산 JSON만 쓴다. 원시 `game_events`와 중간 층(`stg`, `int_*`, `ref`)은 화면용으로 조회하지 않는다. 화면 API의 데이터 출처는 `docs/SCREEN_API_GUIDE.md`가 기준이다
 - ClickHouse 값은 `query_params`(`{name:Type}`)로만 바인딩한다. 문자열을 이어 붙이지 않는다. `readonly` 설정을 보내지 않는다(운영 `api` 계정은 readonly=2)
 - DB 오류 원문은 응답에 넣지 않고, 로그에는 오류 종류와 코드만 남긴다
 - 비밀번호, 토큰, 호스트, IP는 `.env`에만 둔다(커밋 금지). `.env.example`에는 키 이름만 적는다. 값을 출력하거나 로그에 남기지 않는다

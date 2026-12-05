@@ -1,6 +1,6 @@
 # 코드 컨벤션
 
-이 저장소는 [Airbnb JavaScript Style Guide](https://github.com/airbnb/javascript)를 기준으로 한다. 화면 repo(`front-demo`)와 같은 규칙에서 React/Next.js 부분만 뺐다. 사람이 외우지 않아도 되도록 대부분은 도구가 강제한다.
+이 저장소는 [Airbnb JavaScript Style Guide](https://github.com/airbnb/javascript)를 기준으로 한다. 화면 repo(`frontend`)와 같은 규칙에서 React/Next.js 부분만 뺐다. 사람이 외우지 않아도 되도록 대부분은 도구가 강제한다.
 
 | 도구                                     | 역할                                     | 설정 파일                  |
 | ---------------------------------------- | ---------------------------------------- | -------------------------- |
@@ -55,7 +55,7 @@ src/
   cache/               # 조회 결과 캐시 (QueryCacheService.wrap, 전역 모듈)
   precomputed/         # 미리 계산 JSON 읽기 (PrecomputedService.read)
   common/              # 여러 모듈이 쓰는 pipe 등 (ZodValidationPipe), 기준값 (criteria.ts)
-  types/               # 응답 타입. front-demo가 이 파일을 복사해 쓴다 (기준은 여기)
+  types/               # 응답 타입. frontend가 이 파일을 복사해 쓴다 (기준은 여기)
   health/              # GET /health, GET /health/db
   encounters/          # GET /encounters/count (예제 조회)
   <feature>/           # 기능 하나 = 모듈 하나
@@ -114,7 +114,7 @@ type EncounterKey = Pick<EncounterSummary, 'monsterId'>; // 유틸리티: type
 
 1. **ClickHouse와 파일 접근은 service에만 둔다.** controller는 service를 호출만 한다
 2. service는 화면에 필요한 필드만 담은 객체를 돌려준다. DB 행을 통째로 넘기지 않는다 (지갑 주소, 채팅 원문이 응답으로 새는 것을 막는다)
-3. 화면용 조회는 기초 표(`encounters`, `player_deaths`, `ability_events`)와 미리 계산 JSON만 쓴다. 원시 `game_events`는 화면용으로 조회하지 않는다
+3. 화면용 조회는 `mart` 집계표(`mart.daily_*`·`mart.meta_*`·`mart.data_version`, 매일 KST 04:00 갱신), 기초 표(`encounters`, `player_deaths`, `ability_events`), 미리 계산 JSON만 쓴다. 원시 `game_events`와 중간 층(`stg`, `int_*`, `ref`)은 화면용으로 조회하지 않는다. 화면 API의 데이터 출처는 `docs/SCREEN_API_GUIDE.md`가 기준이다
 4. 접속 정보(호스트, 계정, 비밀번호)는 `.env`에만 둔다. `.env.example`에는 키 이름만 적는다. 키 목록과 환경별 차이는 `docs/ENV.md`
 5. ClickHouse는 `ClickHouseService.query(sql, params)`로만 부른다. **값은 `{name:Type}` 자리표시와 `params`로 바인딩하고 문자열을 이어 붙이지 않는다**
 6. `clickhouse_settings`에 `readonly`를 넣지 않는다. 운영 `api` 계정은 readonly=2라 클라이언트가 보내면 서버가 거부한다

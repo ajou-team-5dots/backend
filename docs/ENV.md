@@ -72,7 +72,7 @@
 - DB 비밀번호는 GitHub(Secrets 포함)에 두지 않는다
 - 미리 계산 JSON은 이미지에 들어 있다(`/app/data/precomputed`). 배치 결과를 바꾸려면 `data/precomputed`에 커밋하고 다시 빌드·배포한다. `PRECOMPUTED_DIR`은 `compose.yaml`이 `/app/data/precomputed`로 고정하므로 `.env`에 넣지 않는다
 
-## 5. Vercel (front-demo)
+## 5. Vercel (frontend)
 
 - `BACKEND_URL`과 API 키를 **Production** 환경 변수에 둔다. 키는 `API_KEYS` 중 하나이며 서버 쪽 코드에서만 `x-api-key` 헤더로 보낸다(브라우저 노출 금지, `NEXT_PUBLIC_` 접두어 금지)
 
