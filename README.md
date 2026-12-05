@@ -28,3 +28,4 @@ pnpm start:dev     # http://localhost:3000/health → { "status": "ok" }
 - Git 규칙: [docs/GIT_WORKFLOW.md](docs/GIT_WORKFLOW.md)
 - 이슈와 PR 작성: [docs/ISSUE_PR_GUIDE.md](docs/ISSUE_PR_GUIDE.md)
 - 환경 변수: [docs/ENV.md](docs/ENV.md)
+- 화면 API 개발 지시서: [docs/SCREEN_API_GUIDE.md](docs/SCREEN_API_GUIDE.md)
