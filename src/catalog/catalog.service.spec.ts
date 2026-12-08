@@ -1,4 +1,6 @@
+import { Logger } from '@nestjs/common';
 import { dailyRaw } from '../../test/fixtures/daily-raw.js';
+
 import type { RawRow } from '../daily/daily-source.js';
 import { buildSnapshot, type DailySnapshot } from '../daily/daily-snapshot.js';
 import type { DailyStore } from '../daily/daily-store.service.js';
@@ -9,8 +11,8 @@ const VERSION = '2026-11-03 19:00:00.000';
 
 /**
  * The fixture plus mon rows for the list rules. Encounters over all days:
- * small_zombie 69 (숲|3 30 · 필드|0 20 · 종류 모름|1 19), tie_b 30 (day 1), aaa 30 (day 3 only),
- * few 29.
+ * small_zombie 89 (숲|3 30 · 필드|0 20 from day 2 · 광산|4 20 from day 3 · 종류 모름|1 19),
+ * tie_b 30 (day 1), aaa 30 (day 3 only), few 29.
  */
 const snapshot = (): DailySnapshot => {
   const raw = dailyRaw();
@@ -25,6 +27,8 @@ const snapshot = (): DailySnapshot => {
   raw.tables.mon.push(
     mon('2026-11-02', 'small_zombie', '필드|0', 20),
     mon('2026-11-02', 'small_zombie', '종류 모름|1', 19),
+    // Ties with 필드|0 (20) but is met a day later, although '광산' sorts before '필드'.
+    mon('2026-11-03', 'small_zombie', '광산|4', 20),
     mon('2026-11-01', 'tie_b', '광산|4', 30),
     mon('2026-11-03', 'aaa', '네더|2', 15),
     mon('2026-11-03', 'aaa', '광산|2', 15),
@@ -67,6 +71,7 @@ describe('buildCatalog', () => {
     expect(monsters[0]?.places).toEqual([
       { area: 'forest', stage: 3 },
       { area: 'field', stage: 0 },
+      { area: 'mine', stage: 4 },
     ]);
     // aaa: 15 + 15 at two places, neither reaches 20.
     expect(monsters[2]?.places).toEqual([]);
@@ -104,5 +109,30 @@ describe('CatalogService', () => {
     const next = service.get();
     expect(next).not.toBe(first);
     expect(next.dataVersion).not.toBe(first.dataVersion);
+  });
+
+  it('API 모양으로 바꿀 수 없어 뺀 장소는 개수만 경고로 남긴다', () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const raw = dailyRaw();
+    const [base] = raw.tables.mon;
+    raw.tables.mon.push({ ...base, day: '2026-11-02', place: '필드|3', enc: '25' });
+    const current = buildSnapshot(VERSION, raw);
+    const service = new CatalogService({ current: () => current } as unknown as DailyStore);
+    service.get();
+    service.get(); // built once per snapshot, so warned once
+    expect(warn).toHaveBeenCalledOnce();
+    const logged = warn.mock.calls.flat().join(' ');
+    expect(logged).toContain('1개');
+    expect(logged).not.toContain('필드');
+    expect(logged).not.toContain('small_zombie');
+    warn.mockRestore();
+  });
+
+  it('뺀 장소가 없으면 경고하지 않는다', () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const current = snapshot();
+    new CatalogService({ current: () => current } as unknown as DailyStore).get();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 });

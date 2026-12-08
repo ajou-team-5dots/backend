@@ -4,10 +4,12 @@ import path from 'node:path';
 import { dailyRaw } from '../../test/fixtures/daily-raw.js';
 import type { RawRow } from '../daily/daily-source.js';
 import { buildSnapshot, type DailySnapshot } from '../daily/daily-snapshot.js';
-import { dayWindow, previousWindow } from '../daily/period.js';
+import type { DailyStore } from '../daily/daily-store.service.js';
+import { dayWindow } from '../daily/period.js';
 import { DUNGEONS } from '../daily/places.js';
 
-import { buildDifficulty, buildOverview } from './overview-calc.js';
+import { buildOverview } from './overview-calc.js';
+import { OverviewService } from './overview.service.js';
 
 /**
  * Compares with the reference implementation: test/fixtures/reference/home.json holds random daily
@@ -90,24 +92,18 @@ const expectClose = (actual: unknown, expected: unknown, at = ''): void => {
   expect(actual, at).toEqual(expected);
 };
 
-const argsOf = (s: DailySnapshot, query: ReferenceCase['query']) => {
-  const end = s.dayIndex.get(query.to) ?? -1;
-  const view = dayWindow(end, query.days);
-  const compare =
-    query.compareTo === undefined || query.compareDays === undefined
-      ? previousWindow(end, query.days)
-      : dayWindow(s.dayIndex.get(query.compareTo) ?? -1, query.compareDays);
-  return { view, compare };
-};
-
 describe('메인 화면 계산 (기준 구현 period.py home과 대조)', () => {
   const s = snapshot();
+  // The service itself picks the view and compare periods from the query, so the comparison
+  // covers that choice too (a fake DailyStore hands it the snapshot).
+  const service = new OverviewService({ current: () => s } as unknown as DailyStore);
 
   describe.each(reference.cases)('to=$query.to days=$query.days', ({ query, home }) => {
-    const { view, compare } = argsOf(s, query);
-
     it('GET /overview', () => {
-      const { dataVersion, period, trend, progress, play } = buildOverview(s, { view });
+      const { dataVersion, period, trend, progress, play } = service.overview({
+        to: query.to,
+        days: query.days,
+      });
       expect(dataVersion).toBe(s.dataVersion);
       expectClose(period, isoPeriod(home.period), 'period');
       expectClose(
@@ -126,7 +122,7 @@ describe('메인 화면 계산 (기준 구현 period.py home과 대조)', () => 
     });
 
     it('GET /overview/difficulty', () => {
-      const result = buildDifficulty(s, { view, compare });
+      const result = service.difficulty(query);
       expectClose(
         { period: result.period, compare: result.compare, rows: result.rows },
         {

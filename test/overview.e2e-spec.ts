@@ -170,6 +170,15 @@ describe('GET /overview, /overview/difficulty (e2e)', () => {
       '/overview/difficulty?to=2026-11-03&days=7&compareDays=3',
       'compareTo, compareDays',
     );
+    // compareDays has the same format rule as days (both fields present, the count malformed).
+    await Promise.all(
+      ['0', '401', '0x10', '1e2', '%207', '-1', '1.5', '1234'].map((compareDays) =>
+        expectBadInput(
+          `/overview/difficulty?to=2026-11-03&days=7&compareTo=2026-11-01&compareDays=${compareDays}`,
+          'compareDays',
+        ),
+      ),
+    );
   });
 
   it('데이터에 없는 날짜는 400', async () => {

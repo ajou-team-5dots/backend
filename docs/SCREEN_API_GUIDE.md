@@ -273,7 +273,7 @@ GET /monsters/small_zombie/readiness?to=2026-11-16&days=7&area=forest&stage=3&by
 
 의존 관계: 1번(로더+메타) 뒤에 6번(목록 `/catalog`)을 2번째로 당겨도 좋다(프론트가 앱 시작 때 `/catalog`부터 부른다). 캐시 키(7번)는 3~5번 경로를 만들 때부터 5장 「캐시와 버전」 규칙으로 만든다(나중에 붙이면 인자를 빠뜨리기 쉽다).
 
-1. **집계표 로더**: ClickHouse에서 `mart.daily_*` 9개와 `mart.meta_*` 6개(아래 2번)를 읽어 `DailyTable`로 바꾸고 `RangeAggregator`를 들고 있는 모듈 + `mart.data_version` 감시(60초마다, 바뀌면 새 인스턴스를 만든 뒤 교체). 다시 읽는 동안에도 이전 인스턴스로 응답한다. `DAILY_DIR`가 있으면 파일 모드, 없으면 ClickHouse 모드로 동작한다(파일 모드 설정은 8장 「DB 없이」).
+1. **집계표 로더**: ClickHouse에서 `mart.daily_*` 9개와 `mart.meta_*` 6개(아래 2번)를 읽어 `DailyTable`로 바꾸고 `RangeAggregator`를 들고 있는 모듈 + `mart.data_version` 감시(60초마다, 바뀌면 새 인스턴스를 만든 뒤 교체). 다시 읽는 동안에도 이전 인스턴스로 응답한다. 지금 구현은 ClickHouse 모드뿐이다. 파일 모드(`DAILY_DIR`)는 보류했다(8장 「DB 없이」).
    - **읽는 표는 `mart.daily_*` 9개와 `mart.meta_*` 6개뿐이다.** `mart.encounters`는 원래 지갑 주소 `actor` 열이 있어 읽지 않는다. 나중에 필요하면 `actor`를 뺀 열 이름을 적어 읽고 `SELECT *`는 쓰지 않는다.
    - `pl`(`cityHash64`, `UInt64`)은 `range-agg`가 32비트 정수로 저장하므로, 로더에서 `Number()`를 거치지 않고 문자열 상태에서 바로 0부터 매긴 작은 번호로 바꿔 넣는다(`Number()`를 거치면 2^53을 넘는 해시가 합쳐지고, 그대로 넣으면 잘려서 사람 수가 틀릴 수 있다). 원래 값은 로더 안에서 바꾼 뒤 버린다. 행이나 `pl`을 로그에 남기지 않는다.
    - ClickHouse JSON 출력은 `Int64`·`UInt64`를 문자열로 준다. `stage`·`layer`·`band` 키와 모든 `n`·`v`·`h` 값을 로더에서 숫자로 바꾼다(`range-agg` 조건은 `===`라 `stage`가 문자열이면 단계 필터가 오류 없이 0을 내고, `h` 건수가 문자열이면 생성자가 오류를 낸다).
@@ -290,7 +290,7 @@ GET /monsters/small_zombie/readiness?to=2026-11-16&days=7&area=forest&stage=3&by
    | `mart.meta_patches`   | `day`(`Date`), `label`                                        | `events`                     | 4         |
    | `mart.meta_drops`     | `monster`, `kills`, `i`, `itemId`, `name`, `rarity`, `p`, `q` | (`export_web.py`의 `reward`) | 376       |
    - `mart.data_version`이 이 6개에도 `DEPENDS ON`을 걸어 감시 대상은 `data_version` 하나다. 메타를 집계표와 같은 읽기 안(앞뒤 `data_version` 확인 사이)에서 읽는다.
-   - **DB 모드에서는 메타 파일이 필요 없다.** `PRECOMPUTED_DIR`·`V3_META_FILE`의 메타 파일은 파일 모드(`DAILY_DIR`, 8장)에서만 쓴다.
+   - **DB 모드에서는 메타 파일이 필요 없다.** 메타 파일(`V3_META_FILE`)은 보류한 파일 모드(8장)에서만 쓸 예정이다.
    - 메타 뷰가 없거나 비어 있으면 다른 읽기 실패와 같다: `503`, 이미 읽은 스냅숏 유지, 로그에는 오류 종류만. **파일로 대신 읽지 않는다.**
    - 메타 내용의 해시를 `dataVersion` 원료에 넣는다(이름·등급 같은 응답 값이 메타에 따라 바뀌므로).
    - `meta_days`는 `di`가 0부터 빈틈없이 이어지고, 날짜가 집계표의 최소~최대 `day`와 똑같아야 한다. 다르면 읽기 실패로 본다.
@@ -310,7 +310,7 @@ GET /monsters/small_zombie/readiness?to=2026-11-16&days=7&area=forest&stage=3&by
 ## 7. 테스트
 
 - **단위 테스트 (`pnpm test`)**: DB 없이 돈다. 작은 집계표 표본(fixture)을 만들어 기준 구현(`period.py` 또는 `period.js`)을 같은 입력으로 돌린 결과와 비교한다. 플레이어 번호(`s`)는 가짜 숫자로 만든다.
-- **e2e 테스트 (`pnpm test:e2e`)**: DB 없이 돈다. `Cache-Control`·`Vary` 헤더(5장 「캐시와 버전」), 13개 경로별 캐시 키 값 변경 시 응답 변화, 검증 오류 메시지에 받은 값이 없는지, 집계표를 읽기 전 `503`과 `Retry-After`를 확인한다. `/health`가 읽기 전 `503`이 되므로 기존 e2e(`health`·`security`)도 읽기가 끝날 때까지 기다려야 한다. e2e에는 합성 표본 폴더(파일 모드)를 두고 읽기를 기다린 뒤 시험하며, 읽기 실패 경우는 provider 교체로 시험한다(`@nestjs/config`가 모듈을 불러올 때 환경 변수를 검사해 테스트 안에서 환경 변수만 바꾸는 방식은 통하지 않는다).
+- **e2e 테스트 (`pnpm test:e2e`)**: DB 없이 돈다. `Cache-Control`·`Vary` 헤더(5장 「캐시와 버전」), 13개 경로별 캐시 키 값 변경 시 응답 변화, 검증 오류 메시지에 받은 값이 없는지, 집계표를 읽기 전 `503`과 `Retry-After`를 확인한다. `/health`가 읽기 전 `503`이 되므로 기존 e2e(`health`·`security`)도 읽기가 끝날 때까지 기다려야 한다. e2e는 집계표 공급자(`DAILY_SOURCE`)를 합성 표본을 주는 가짜(`test/fixtures/daily-raw.ts`의 `FakeDailySource`)로 바꿔 읽기를 기다린 뒤 시험하고, 읽기 실패 경우도 같은 가짜가 오류를 내게 해서 시험한다(`@nestjs/config`가 모듈을 불러올 때 환경 변수를 검사해 테스트 안에서 환경 변수만 바꾸는 방식은 통하지 않는다).
 - **DB 테스트 (`pnpm test:db`)**: 실제 ClickHouse(`.env` 필요)에 붙어 로더와 쿼리를 확인한다.
 - **정본은 SQL 집계표(`mart`) 결과**: 기준 구현(`period.py`/`period.js`)은 "무엇을 더해 어떤 값을 만드는지"의 기준이고, 숫자의 정본은 EC2 `mart` 집계표로 계산한 값이다. 12/05 대조에서 EC2 VM 결과와 파이썬(`daily.py` 집계표) 결과의 숫자 28,506개 중 81개가 달랐다. 미러와 EC2는 해시가 같다(결정적).
 
@@ -338,16 +338,18 @@ GET /monsters/small_zombie/readiness?to=2026-11-16&days=7&area=forest&stage=3&by
 
 이름만 바꿔 비교하면 맞지 않는 곳이다. 대조 테스트는 기준 구현 결과에 아래 규칙을 먼저 적용한 뒤 이름 대응표로 비교한다.
 
-| 곳                           | 이 API                                                                                        | 기준 구현                                                                             |
-| ---------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `outcomes.summary`           | 늘 조회 기간                                                                                  | `kpi`는 `scope`를 따른다. `scope=all`이면 값이 다르므로 대조에서 `summary`를 건너뛴다 |
-| `readiness.bands[].players`  | 5명 미만이면 `null`, `low: true`. 교전 0인 칸도 `null`                                        | 사람 수를 그대로(빈 칸은 0)                                                           |
-| 던전 단계별 막대 `n`·`low`   | 막대마다 그 벡터의 합이 `n`, `low = n < 30`. `runType`은 `c` 4칸 합(= 런 수)을 `n`으로 더한다 | `bar`의 `n`은 벡터 합. `runType`에는 `n`이 없음                                       |
-| `overview.trend.events`      | 가로축 안 패치를 넣는다                                                                       | 화면 코드가 패치 전체를 직접 씀                                                       |
-| `overview.progress`          | 숫자 배열 `kill`·`mine`만 준다(칸 이름은 화면이 가진다, 위 「배열 칸 순서」)                  | `killLabels`·`mineLabels`도 줌                                                        |
-| `drops`                      | 교전 수 관계없이, NULL `p`·`q` 제외                                                           | 교전 30회 이상 몬스터만                                                               |
-| `comparison`의 `peers=grade` | `compareArea`·`compareStage`에 `meArea`·`meStage`를 넣는다                                    | `cmpPlace or mePlace`라 요청 값이 그대로 나옴                                         |
-| 날짜·던전 키                 | ISO 날짜, `dungeonId`                                                                         | `'MM/DD'`, 한글 이름                                                                  |
+| 곳                               | 이 API                                                                                                 | 기준 구현                                                                             |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| `outcomes.summary`               | 늘 조회 기간                                                                                           | `kpi`는 `scope`를 따른다. `scope=all`이면 값이 다르므로 대조에서 `summary`를 건너뛴다 |
+| `readiness.bands[].players`      | 5명 미만이면 `null`, `low: true`. 교전 0인 칸도 `null`                                                 | 사람 수를 그대로(빈 칸은 0)                                                           |
+| 던전 단계별 막대 `n`·`low`       | 막대마다 그 벡터의 합이 `n`, `low = n < 30`. `runType`은 `c` 4칸 합(= 런 수)을 `n`으로 더한다          | `bar`의 `n`은 벡터 합. `runType`에는 `n`이 없음                                       |
+| `overview.trend.events`          | 가로축 안 패치를 넣는다                                                                                | 화면 코드가 패치 전체를 직접 씀                                                       |
+| `overview.progress`              | 숫자 배열 `kill`·`mine`만 준다(칸 이름은 화면이 가진다, 위 「배열 칸 순서」)                           | `killLabels`·`mineLabels`도 줌                                                        |
+| `/catalog`의 `monsters[].places` | API 모양으로 바꿀 수 없는 장소(예: 필드 3단계 `'필드\|3'`)는 목록에서 뺀다(서버 로그에 뺀 개수만 남김) | 장소 키를 그대로 씀                                                                   |
+| `/catalog`의 `patches`           | 데이터 날짜 범위 안의 패치만                                                                           | `EVENTS` 전체                                                                         |
+| `drops`                          | 교전 수 관계없이, NULL `p`·`q` 제외                                                                    | 교전 30회 이상 몬스터만                                                               |
+| `comparison`의 `peers=grade`     | `compareArea`·`compareStage`에 `meArea`·`meStage`를 넣는다                                             | `cmpPlace or mePlace`라 요청 값이 그대로 나옴                                         |
+| 날짜·던전 키                     | ISO 날짜, `dungeonId`                                                                                  | `'MM/DD'`, 한글 이름                                                                  |
 
 - **이름 대응표**: 대조 테스트는 기준 구현 결과의 이름을 아래처럼 바꾼 뒤 비교한다. `kpi` → `outcomes.summary`, `m78` → `outcomes.daily`, `m910` → `outcomes.duration`, `m11` → `outcomes.unkilledEnd`, `m2` → `comparison`(`mePlace` → `meArea`·`meStage`), `m345` → `readiness`, `m6` → `abilities.rows`, `diff` → `overview/difficulty`(`'던전 전체'` → `all`), `recent` → `dungeons/…/trend`, `polar` → `deaths.map`(`layers`는 층 번호 0·1·2 순서의 배열), `monTable` → `dungeons/…/monsters.rows`, `monInfo`·`codex`·`reward`·`places` → `/monsters/{monsterId}`(`tier` → `grade`, `reward.items` → `drops`). 던전 한글 키는 `dungeonId`로 바꾼다. 쿼리 이름은 `group` → `peers`(`place` → `area`), `dim` → `by`, `cmpPlace` → `compareArea`·`compareStage`, `polarStage` → `mapStage`.
 - `totals`의 네 숫자는 서버가 읽은 집계표의 전체 합계와도 같아야 한다(같은 데이터 기준). 다르면 `확인 필요`로 보고한다.
@@ -357,7 +359,7 @@ GET /monsters/small_zombie/readiness?to=2026-11-16&days=7&area=forest&stage=3&by
 - **개발 DB로**: `.env`의 `CLICKHOUSE_URL` 등에 개발 DB 접속 정보를 채운다([docs/ENV.md](ENV.md) 3절, IP 허용 방식). 읽기 전용 계정만 쓴다.
 - **API 키**: `.env`에 `NODE_ENV=development`를 적고 `API_KEYS`를 비워 두면 키 검사가 꺼진다(시작할 때 경고 로그 한 줄). 이때는 `x-api-key` 없이 `curl localhost:<PORT>/overview?...`처럼 부르면 된다. 운영과 같게 확인하려면 `API_KEYS`에 키를 넣고 헤더로 보낸다. `NODE_ENV`를 비워 두면 `API_KEYS` 없이는 서버가 시작하지 않는다([docs/ENV.md](ENV.md) `API_KEYS` 항목).
   - 키 없이 띄운 서버는 이 컴퓨터(`127.0.0.1`)에서만 부를 수 있게 바꾼다(6장 8번). 다른 기기(휴대폰, 팀원 PC, 프론트 개발 서버를 다른 기기에서 띄운 경우)에서 부르려면 `API_KEYS`에 키를 넣어야 한다.
-- **DB 없이 (파일 모드)**: `DAILY_DIR`가 있으면 파일 모드, 없으면 ClickHouse 모드로 동작한다. 데이터 저장소의 `beta_analysis/precompute/run.py --only v3`로 `v3-<표>.json` 9개와 `v3-meta.json`을 만들어 파일로 읽는다(원본 데이터가 있어야 하며 원본·결과 파일은 커밋하지 않는다).
+- **DB 없이 (파일 모드, 보류)**: 지금은 만들지 않았다. 서버는 ClickHouse 모드로만 동작하고, DB 없는 테스트는 `DAILY_SOURCE` 공급자를 바꿔 끼운다(7장). 아래는 나중에 만들 때의 설계다. `DAILY_DIR`가 있으면 파일 모드, 없으면 ClickHouse 모드로 동작한다. 데이터 저장소의 `beta_analysis/precompute/run.py --only v3`로 `v3-<표>.json` 9개와 `v3-meta.json`을 만들어 파일로 읽는다(원본 데이터가 있어야 하며 원본·결과 파일은 커밋하지 않는다).
   - 새 설정 키(`src/config/env.schema.ts`, `.env.example`, `docs/ENV.md`에 함께 추가):
     - `DAILY_FILE_PATTERN`: 집계표 파일 이름 틀. 기본 `v3-{name}.json`. 데이터가 `run.json`처럼 접두어가 없으면 `{name}.json`(저장소 규칙상 빈 값은 "기본값 사용"이라 "접두어 없음"을 빈 값으로 나타낼 수 없어 틀로 받는다).
     - `V3_META_FILE`: 메타 파일 이름. 기본 `v3-meta.json`, 늘 `PRECOMPUTED_DIR` 안.
@@ -374,7 +376,7 @@ GET /monsters/small_zombie/readiness?to=2026-11-16&days=7&area=forest&stage=3&by
 - 플레이어 식별자(지갑 주소·플레이어 번호·채팅 원문)를 응답이나 로그에 내보내지 않는다.
 - **이탈률·리텐션 지표는 만들지 않는다**(팀 규칙).
 - `.env` 값·실데이터 집계표·호스트·IP·비밀 값을 커밋하지 않는다.
-- Node 26(타입만 지우고 실행)에서 안 되는 TypeScript 문법(`enum`, `namespace`, 생성자 매개변수 속성)을 쓰지 않는다.
+- `node`로 직접 실행하는 코드에서는 Node 26(타입만 지우고 실행)에서 안 되는 TypeScript 문법(`enum`, `namespace`, 생성자 매개변수 속성)을 쓰지 않는다. `nest build`(tsc)와 Vitest를 거치는 Nest 코드는 생성자 매개변수 속성(`constructor(private readonly x)`)을 써도 된다([AGENTS.md](../AGENTS.md) 「스택」).
 
 ## 10. 참고 문서
 
