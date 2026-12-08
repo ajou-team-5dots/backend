@@ -11,8 +11,8 @@ const VERSION = '2026-11-03 19:00:00.000';
 
 /**
  * The fixture plus mon rows for the list rules. Encounters over all days:
- * small_zombie 69 (숲|3 30 · 필드|0 20 · 종류 모름|1 19), tie_b 30 (day 1), aaa 30 (day 3 only),
- * few 29.
+ * small_zombie 89 (숲|3 30 · 필드|0 20 from day 2 · 광산|4 20 from day 3 · 종류 모름|1 19),
+ * tie_b 30 (day 1), aaa 30 (day 3 only), few 29.
  */
 const snapshot = (): DailySnapshot => {
   const raw = dailyRaw();
@@ -27,6 +27,8 @@ const snapshot = (): DailySnapshot => {
   raw.tables.mon.push(
     mon('2026-11-02', 'small_zombie', '필드|0', 20),
     mon('2026-11-02', 'small_zombie', '종류 모름|1', 19),
+    // Ties with 필드|0 (20) but is met a day later, although '광산' sorts before '필드'.
+    mon('2026-11-03', 'small_zombie', '광산|4', 20),
     mon('2026-11-01', 'tie_b', '광산|4', 30),
     mon('2026-11-03', 'aaa', '네더|2', 15),
     mon('2026-11-03', 'aaa', '광산|2', 15),
@@ -69,6 +71,7 @@ describe('buildCatalog', () => {
     expect(monsters[0]?.places).toEqual([
       { area: 'forest', stage: 3 },
       { area: 'field', stage: 0 },
+      { area: 'mine', stage: 4 },
     ]);
     // aaa: 15 + 15 at two places, neither reaches 20.
     expect(monsters[2]?.places).toEqual([]);
