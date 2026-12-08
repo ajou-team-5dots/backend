@@ -20,6 +20,15 @@ export interface PatchEvent {
   label: string;
 }
 
+/** The days a card actually added up (cut at the first day with data). */
+export interface Period {
+  /** YYYY-MM-DD */
+  from: string;
+  /** YYYY-MM-DD */
+  to: string;
+  days: number;
+}
+
 export interface CatalogDates {
   /** First day with data, YYYY-MM-DD. */
   from: string;
@@ -57,4 +66,78 @@ export interface CatalogResponse {
   dungeons: CatalogDungeon[];
   /** Monsters with 30 or more encounters over all days, most encounters first. */
   monsters: CatalogMonster[];
+}
+
+/** One dungeon's daily series on the main trend card; one slot per day of `days`. */
+export interface DungeonTrend {
+  enc: number[];
+  /** Runs (dungeon entries). */
+  runs: number[];
+  /** Deaths per 100 encounters, null on a day without encounters. */
+  death: (number | null)[];
+  /** [deaths, encounters] per day. */
+  deathN: [number, number][];
+}
+
+export interface OverviewTrend {
+  /** The view's days, YYYY-MM-DD. */
+  days: string[];
+  kinds: Record<DungeonId, DungeonTrend>;
+  /** Patches inside `days`, oldest first. */
+  events: PatchEvent[];
+}
+
+export interface OverviewProgress {
+  days: string[];
+  /** Kills per day: field · stage 1 · 2 · 3 · 4 · 5. */
+  kill: number[][];
+  /** Mining per day: common · uncommon · rare · unique. */
+  mine: number[][];
+}
+
+export interface DungeonPlay {
+  /** Run types: gathering · mixed · combat, in percent of classified runs; null when none. */
+  pct: number[] | null;
+  /** Runs: the three types + short runs. */
+  n: number[];
+  classifiedPerDay: number | null;
+  shortPerDay: number | null;
+}
+
+/** GET /overview */
+export interface OverviewResponse {
+  dataVersion: string;
+  period: Period;
+  trend: OverviewTrend;
+  progress: OverviewProgress;
+  play: { kinds: Record<DungeonId, DungeonPlay> };
+}
+
+export type DifficultyMetric = 'death' | 'kill' | 'ttk' | 'hp';
+
+export interface DifficultyCell {
+  view: number | null;
+  cmp: number | null;
+  /** Sample sizes (encounters; solo kills for ttk; HP samples for hp). */
+  nView: number;
+  nCmp: number;
+  /** (view − cmp) ÷ cmp × 100, null when either is missing or cmp is 0. */
+  diff: number | null;
+  /** A sample below 30 on either side. */
+  low: boolean;
+}
+
+export interface DifficultyRow {
+  /** `all` = every dungeon (stages 1~5, unknown kind included). */
+  scope: 'all' | DungeonId;
+  cells: Record<DifficultyMetric, DifficultyCell>;
+}
+
+/** GET /overview/difficulty */
+export interface DifficultyResponse {
+  dataVersion: string;
+  period: Period;
+  /** null when the compare period is empty (nothing before the view). */
+  compare: Period | null;
+  rows: DifficultyRow[];
 }

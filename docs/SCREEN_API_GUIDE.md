@@ -140,7 +140,7 @@
 **`GET /overview`**: `{ trend, progress, play }`
 
 - `trend`(던전별 전투 추이): `{ days[], kinds: { [dungeonId]: { enc[], runs[], death[], deathN[[사망, 교전]] } }, events[] }`
-- `progress`(처치·채집 진행 현황): `{ days[], kill[날][6], mine[날][4], killLabels, mineLabels }`
+- `progress`(처치·채집 진행 현황): `{ days[], kill[날][6], mine[날][4] }`
 - `play`(던전별 플레이 양상): `{ kinds: { [dungeonId]: { pct[3], n[4], classifiedPerDay, shortPerDay } } }`
 
 **`GET /overview/difficulty`**: 쿼리 `compareTo?`, `compareDays?`(기준 구현 `cmpEnd`·`cmpN`. 없으면 조회 기간 바로 앞 같은 길이). 응답 `{ compare: { from, to, days } | null, rows: [{ scope, cells: { death|kill|ttk|hp: { view, cmp, nView, nCmp, diff, low } } }] }` (`scope` = `all` + 4개 `dungeonId`). 비교 기간이 비면(조회 기간 앞에 날짜가 없음) `compare: null`, 칸마다 `cmp`·`diff`는 `null`, `low: true`다.
@@ -344,6 +344,7 @@ GET /monsters/small_zombie/readiness?to=2026-11-16&days=7&area=forest&stage=3&by
 | `readiness.bands[].players`  | 5명 미만이면 `null`, `low: true`. 교전 0인 칸도 `null`                                        | 사람 수를 그대로(빈 칸은 0)                                                           |
 | 던전 단계별 막대 `n`·`low`   | 막대마다 그 벡터의 합이 `n`, `low = n < 30`. `runType`은 `c` 4칸 합(= 런 수)을 `n`으로 더한다 | `bar`의 `n`은 벡터 합. `runType`에는 `n`이 없음                                       |
 | `overview.trend.events`      | 가로축 안 패치를 넣는다                                                                       | 화면 코드가 패치 전체를 직접 씀                                                       |
+| `overview.progress`          | 숫자 배열 `kill`·`mine`만 준다(칸 이름은 화면이 가진다, 위 「배열 칸 순서」)                  | `killLabels`·`mineLabels`도 줌                                                        |
 | `drops`                      | 교전 수 관계없이, NULL `p`·`q` 제외                                                           | 교전 30회 이상 몬스터만                                                               |
 | `comparison`의 `peers=grade` | `compareArea`·`compareStage`에 `meArea`·`meStage`를 넣는다                                    | `cmpPlace or mePlace`라 요청 값이 그대로 나옴                                         |
 | 날짜·던전 키                 | ISO 날짜, `dungeonId`                                                                         | `'MM/DD'`, 한글 이름                                                                  |

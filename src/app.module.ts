@@ -8,6 +8,7 @@ import { validateEnv } from './config/env.schema.js';
 import { DailyModule } from './daily/daily.module.js';
 import { EncountersModule } from './encounters/encounters.module.js';
 import { HealthModule } from './health/health.module.js';
+import { OverviewModule } from './overview/overview.module.js';
 import { SecurityModule } from './security/security.module.js';
 
 @Module({
@@ -21,6 +22,7 @@ import { SecurityModule } from './security/security.module.js';
     HealthModule,
     EncountersModule,
     CatalogModule,
+    OverviewModule,
     AdminModule,
   ],
 })
