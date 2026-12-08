@@ -1,4 +1,4 @@
-import { type INestApplication, Logger } from '@nestjs/common';
+import { ConsoleLogger, type INestApplication, Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 
@@ -24,7 +24,10 @@ describe('집계표 로더 (실제 DB)', () => {
   let store: DailyStore;
 
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    // Nest's default test logger drops log/warn: use the normal one so the read summary prints.
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .setLogger(new ConsoleLogger())
+      .compile();
     app = moduleRef.createNestApplication();
     await app.init();
     store = app.get(DailyStore);
