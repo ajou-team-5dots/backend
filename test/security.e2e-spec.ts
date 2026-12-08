@@ -5,8 +5,11 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/app.setup.js';
 import { ClickHouseService } from '../src/clickhouse/clickhouse.service.js';
+import { DAILY_SOURCE } from '../src/daily/daily-source.js';
+import { DailyStore } from '../src/daily/daily-store.service.js';
 import { API_KEY_HEADER } from '../src/security/api-key.guard.js';
 
+import { FakeDailySource } from './fixtures/daily-raw.js';
 import { TEST_API_KEY } from './test-env.js';
 
 // No database: checks the global API key guard with a stubbed ClickHouseService.
@@ -17,9 +20,13 @@ describe('API 키 (e2e)', () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ClickHouseService)
       .useValue({ isReachable: vi.fn().mockResolvedValue(true), onApplicationShutdown: vi.fn() })
+      .overrideProvider(DAILY_SOURCE)
+      .useValue(new FakeDailySource())
       .compile();
     app = configureApp(moduleRef.createNestApplication<NestExpressApplication>());
     await app.init();
+    // /health answers 503 until the daily tables are read.
+    await app.get(DailyStore).refresh();
   });
 
   afterEach(async () => {

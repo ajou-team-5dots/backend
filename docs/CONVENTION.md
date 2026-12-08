@@ -54,9 +54,10 @@ src/
   clickhouse/          # 공유 ClickHouse 클라이언트 (ClickHouseService.query)
   cache/               # 조회 결과 캐시 (QueryCacheService.wrap, 전역 모듈)
   precomputed/         # 미리 계산 JSON 읽기 (PrecomputedService.read)
+  daily/               # 화면용 집계표를 메모리에 (DailyStore.current, data_version 60초 감시)
   common/              # 여러 모듈이 쓰는 pipe 등 (ZodValidationPipe), 기준값 (criteria.ts)
   types/               # 응답 타입. frontend가 이 파일을 복사해 쓴다 (기준은 여기)
-  health/              # GET /health, GET /health/db
+  health/              # GET /health(집계표를 읽기 전 503), GET /health/db
   encounters/          # GET /encounters/count (예제 조회)
   <feature>/           # 기능 하나 = 모듈 하나
     <feature>.module.ts
