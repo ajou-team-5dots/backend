@@ -74,7 +74,8 @@
 
 ## 5. Vercel (frontend)
 
-- `BACKEND_URL`과 API 키를 **Production** 환경 변수에 둔다. 키는 `API_KEYS` 중 하나이며 서버 쪽 코드에서만 `x-api-key` 헤더로 보낸다(브라우저 노출 금지, `NEXT_PUBLIC_` 접두어 금지)
+- `API_BASE_URL`(이 API의 HTTPS 주소, `https://<API 도메인>`)과 `API_KEY`를 **Production** 환경 변수에 둔다. 이름은 frontend `.env.example`과 같다
+- `API_KEY`는 이 서버 `API_KEYS` 중 하나이며 서버 쪽 코드에서만 `x-api-key` 헤더로 보낸다(브라우저 노출 금지, `NEXT_PUBLIC_` 접두어 금지)
 
 ## 6. GitHub Actions
 
