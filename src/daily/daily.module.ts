@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
 import { ClickHouseModule } from '../clickhouse/clickhouse.module.js';
-import { ClickHouseDailySource } from './clickhouse-daily-source.js';
+import { ClickHouseDailySource } from './clickhouse-daily-source.service.js';
 import { DataNotReadyFilter } from './data-not-ready.filter.js';
 import { DAILY_SOURCE } from './daily-source.js';
 import { DailyStore } from './daily-store.service.js';

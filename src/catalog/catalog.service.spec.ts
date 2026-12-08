@@ -1,4 +1,6 @@
+import { Logger } from '@nestjs/common';
 import { dailyRaw } from '../../test/fixtures/daily-raw.js';
+
 import type { RawRow } from '../daily/daily-source.js';
 import { buildSnapshot, type DailySnapshot } from '../daily/daily-snapshot.js';
 import type { DailyStore } from '../daily/daily-store.service.js';
@@ -104,5 +106,30 @@ describe('CatalogService', () => {
     const next = service.get();
     expect(next).not.toBe(first);
     expect(next.dataVersion).not.toBe(first.dataVersion);
+  });
+
+  it('API 모양으로 바꿀 수 없어 뺀 장소는 개수만 경고로 남긴다', () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const raw = dailyRaw();
+    const [base] = raw.tables.mon;
+    raw.tables.mon.push({ ...base, day: '2026-11-02', place: '필드|3', enc: '25' });
+    const current = buildSnapshot(VERSION, raw);
+    const service = new CatalogService({ current: () => current } as unknown as DailyStore);
+    service.get();
+    service.get(); // built once per snapshot, so warned once
+    expect(warn).toHaveBeenCalledOnce();
+    const logged = warn.mock.calls.flat().join(' ');
+    expect(logged).toContain('1개');
+    expect(logged).not.toContain('필드');
+    expect(logged).not.toContain('small_zombie');
+    warn.mockRestore();
+  });
+
+  it('뺀 장소가 없으면 경고하지 않는다', () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const current = snapshot();
+    new CatalogService({ current: () => current } as unknown as DailyStore).get();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 });

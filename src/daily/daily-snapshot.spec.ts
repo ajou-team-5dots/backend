@@ -81,6 +81,17 @@ describe('buildSnapshot', () => {
     expect(group?.n('hit')).toBe(5);
   });
 
+  it('daily_atk 밖의 NULL 값은 형식 오류로 읽기를 멈춘다', () => {
+    const raw = dailyRaw();
+    const [mon] = raw.tables.mon;
+    if (mon) {
+      mon.enc = null;
+    }
+    expect(loadError(() => buildSnapshot(VERSION, raw)).message).toContain(
+      'mart.daily_mon.enc: 숫자가 아님',
+    );
+  });
+
   it('메타를 읽는다: 이름 없는 몬스터는 id, NULL 설정값·드롭은 빼고, 패치는 오래된 순', () => {
     const { meta } = buildSnapshot(VERSION, dailyRaw());
     expect(meta.monsters.get('small_zombie')).toEqual({

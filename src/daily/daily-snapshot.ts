@@ -94,6 +94,8 @@ export interface DailySnapshot {
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DECIMAL = /^-?\d+(\.\d+)?$/;
 const DAY_MS = 86_400_000;
+/** The one table whose `n` measures may be NULL (see toDailyTable). */
+const NULLABLE_SUM_TABLE: DailyTableName = 'atk';
 
 const fail = (where: string, problem: string): never => {
   throw new DailyLoadError(`${where}: ${problem}`);
@@ -290,8 +292,9 @@ const toDailyTable = (
       const at = `${where}.${measure}`;
       switch (kind) {
         case 'n':
-          // A FULL OUTER JOIN side with nothing to add (daily_atk) is 0, as daily.py's fillna(0).
-          return value === null ? 0 : toNumber(value, at);
+          // daily_atk is a FULL OUTER JOIN: a side with nothing to add is NULL and counts as 0, as
+          // daily.py's fillna(0). Anywhere else a NULL is a broken table and fails the read.
+          return value === null && name === NULLABLE_SUM_TABLE ? 0 : toNumber(value, at);
         case 'v':
           return toVector(value, at);
         case 'h':

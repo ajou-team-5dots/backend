@@ -140,7 +140,7 @@ services:
 1. `/opt/backend/compose/.deploy.lock`으로 VM 내 동시 배포를 막고, `/opt/backend/.env`가 없으면 중단한다(`.env`는 건드리지 않는다)
 2. `--login`이 있으면 표준 입력으로 받은 토큰으로 `ghcr.io`에 로그인하고(종료 시 자동 로그아웃), 이미지를 `docker pull`한다(실패하면 서비스는 그대로 두고 끝난다)
 3. `compose/.env`에 `APP_IMAGE`를 쓰고 `docker compose up -d --no-build --wait`로 컨테이너를 띄운다(compose healthcheck = 컨테이너 안 `/health`, 시작 중 2초마다 확인, 최대 120초)
-   - `/health`는 서버가 ClickHouse의 `mart.daily_*` 9개와 `mart.meta_*` 6개를 메모리에 다 읽은 뒤에만 200이고, 그 전에는 `503`(`Retry-After: 10`)이다. 그래서 읽기가 120초 안에 끝나야 배포가 통과한다(읽는 시간은 `pnpm test:db`가 출력하는 `읽기 …ms`로 확인. 운영 VM 기준 시간은 `확인 필요`). 읽기에 실패하면 서버는 10초마다 다시 시도한다
+   - `/health`는 서버가 ClickHouse의 `mart.daily_*` 9개와 `mart.meta_*` 6개를 메모리에 다 읽은 뒤에만 200이고, 그 전에는 `503`(`Retry-After: 10`)이다. 그래서 읽기가 120초 안에 끝나야 배포가 통과한다(읽는 시간은 `pnpm test:db`가 출력하는 `읽기 …ms`로 확인. 운영 VM 기준 시간은 `확인 필요`). 읽기에 실패하면 서버는 `data_version`을 10초마다 다시 확인하되, 읽기에 실패한 같은 버전은 10초·20초·40초…처럼 간격을 두 배씩 늘려(최대 30분) 다시 읽는다. 새 버전이 나오면 바로 읽는다
    - EC2에 `mart.meta_*` 뷰 6개와 `mart.data_version`의 `DEPENDS ON`이 없으면 읽기가 계속 실패해 healthy가 되지 않는다
 4. healthy가 되지 않으면 최근 로그 30줄을 보여 주고 **직전 이미지로 자동 되돌린 뒤** 실패로 끝난다(첫 배포처럼 `.deployed-image`가 없으면 되돌리지 못하고 실패로만 끝난다)
 5. 성공하면 `.previous-image`·`.deployed-image`를 갱신하고, 지금·직전 이미지를 제외한 옛 이미지를 삭제한다

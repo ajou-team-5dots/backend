@@ -3,7 +3,9 @@ import { dailyRaw, FakeDailySource } from '../../test/fixtures/daily-raw.js';
 import { DataNotReadyException } from './data-not-ready.exception.js';
 import type { DailyRawData } from './daily-source.js';
 import {
+  backoffMs,
   DailyStore,
+  MAX_BACKOFF_MS,
   MAX_READ_ATTEMPTS,
   RETRY_INTERVAL_MS,
   WATCH_INTERVAL_MS,
@@ -118,6 +120,45 @@ describe('DailyStore', () => {
     const { store, readAll } = setup();
     await Promise.all([store.refresh(), store.refresh(), store.refresh()]);
     expect(readAll).toHaveBeenCalledOnce();
+  });
+
+  it('읽기에 실패한 버전은 간격을 두 배씩 늘려 다시 읽고, 새 버전은 바로 읽는다', async () => {
+    vi.useFakeTimers();
+    const { store, source, readAll } = setup();
+    await store.refresh();
+    const broken = dailyRaw();
+    const [row] = broken.tables.mon;
+    if (row) {
+      row.enc = null;
+    }
+    source.version = V2;
+    source.data = broken;
+
+    await expect(store.refresh()).resolves.toBe(false);
+    expect(readAll).toHaveBeenCalledTimes(2);
+    await store.refresh(); // same broken version, too soon: no full read
+    expect(readAll).toHaveBeenCalledTimes(2);
+
+    vi.advanceTimersByTime(backoffMs(1));
+    await store.refresh();
+    expect(readAll).toHaveBeenCalledTimes(3);
+    vi.advanceTimersByTime(backoffMs(1)); // the second failure waits twice as long
+    await store.refresh();
+    expect(readAll).toHaveBeenCalledTimes(3);
+    vi.advanceTimersByTime(backoffMs(2) - backoffMs(1));
+    await store.refresh();
+    expect(readAll).toHaveBeenCalledTimes(4);
+
+    source.version = '2026-11-05 19:00:00.000';
+    source.data = dailyRaw();
+    await expect(store.refresh()).resolves.toBe(true);
+    expect(readAll).toHaveBeenCalledTimes(5);
+  });
+
+  it('재시도 간격은 RETRY_INTERVAL_MS부터 두 배씩, MAX_BACKOFF_MS에서 멈춘다', () => {
+    expect(backoffMs(1)).toBe(RETRY_INTERVAL_MS);
+    expect(backoffMs(2)).toBe(RETRY_INTERVAL_MS * 2);
+    expect(backoffMs(50)).toBe(MAX_BACKOFF_MS);
   });
 
   describe('주기 확인', () => {

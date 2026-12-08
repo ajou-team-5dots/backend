@@ -15,6 +15,15 @@ export const WATCH_INTERVAL_MS = 60_000;
 export const RETRY_INTERVAL_MS = 10_000;
 /** Reads to try when data_version keeps changing during the read (a rebuild in progress). */
 export const MAX_READ_ATTEMPTS = 3;
+/** Longest wait before reading a data_version whose read failed again (see `failed`). */
+export const MAX_BACKOFF_MS = 30 * 60_000;
+
+/**
+ * Wait before reading a failed data_version again: RETRY_INTERVAL_MS, doubled per failure of
+ * that same version, up to MAX_BACKOFF_MS.
+ */
+export const backoffMs = (failures: number): number =>
+  Math.min(RETRY_INTERVAL_MS * 2 ** Math.max(0, failures - 1), MAX_BACKOFF_MS);
 
 /**
  * Logs what went wrong without DB text: our own errors name the table and column only, and
@@ -47,6 +56,13 @@ export class DailyStore implements OnApplicationBootstrap, OnApplicationShutdown
   private timer: NodeJS.Timeout | undefined;
 
   private stopped = false;
+
+  /**
+   * The data_version whose full read last failed (a broken table, an empty view). The same
+   * version is not read again until `retryAt`, so a broken rebuild does not make every check
+   * pull all tables from the shared DB. A new version is read at once.
+   */
+  private failed: { version: string; count: number; retryAt: number } | undefined;
 
   constructor(@Inject(DAILY_SOURCE) private readonly source: DailySource) {}
 
@@ -104,14 +120,19 @@ export class DailyStore implements OnApplicationBootstrap, OnApplicationShutdown
   }
 
   private async check(): Promise<boolean> {
+    let version: string | undefined;
     try {
-      const version = await this.source.readVersion();
+      version = await this.source.readVersion();
       if (this.snapshot?.refreshedAt === version) {
         return true;
+      }
+      if (this.failed?.version === version && Date.now() < this.failed.retryAt) {
+        return false;
       }
       const started = performance.now();
       const next = await this.readConsistent(version, 1);
       this.snapshot = next;
+      this.failed = undefined;
       const { days } = next.meta;
       this.logger.log(
         `집계표 읽기 완료: 버전 ${next.dataVersion}, 행 ${next.rowCount}, ` +
@@ -120,8 +141,16 @@ export class DailyStore implements OnApplicationBootstrap, OnApplicationShutdown
       );
       return true;
     } catch (error) {
+      let retry = '';
+      // Only a failed full read backs off; a failed version check (DB down) is cheap to repeat.
+      if (version !== undefined) {
+        const count = this.failed?.version === version ? this.failed.count + 1 : 1;
+        const waitMs = backoffMs(count);
+        this.failed = { version, count, retryAt: Date.now() + waitMs };
+        retry = `, 같은 버전은 ${Math.round(waitMs / 1000)}초 뒤 다시 읽음`;
+      }
       this.logger.error(
-        `집계표 읽기 실패${this.snapshot ? '(이전 데이터로 계속 응답)' : ''}: ${describeError(error)}`,
+        `집계표 읽기 실패${this.snapshot ? '(이전 데이터로 계속 응답)' : ''}: ${describeError(error)}${retry}`,
       );
       return false;
     }

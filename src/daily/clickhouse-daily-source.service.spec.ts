@@ -4,7 +4,7 @@ import {
   DATA_VERSION_SQL,
   dailyTableSql,
   META_SQL,
-} from './clickhouse-daily-source.js';
+} from './clickhouse-daily-source.service.js';
 import { DAILY_TABLE_NAMES } from './daily-tables.js';
 
 describe('ClickHouseDailySource', () => {

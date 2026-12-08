@@ -1,7 +1,13 @@
 import type { DungeonId, MonsterPlace } from '../types/screen-api.js';
 
+/** A dungeon's API id and its name in the data (`kind` in the daily tables). */
+export interface Dungeon {
+  id: DungeonId;
+  name: string;
+}
+
 /** The four dungeons in the reference order (period.py `KINDS`), with their names in the data. */
-export const DUNGEONS: readonly { id: DungeonId; name: string }[] = [
+export const DUNGEONS: readonly Dungeon[] = [
   { id: 'forest', name: '숲' },
   { id: 'mountain', name: '바위산' },
   { id: 'mine', name: '광산' },
