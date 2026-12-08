@@ -25,6 +25,15 @@ export const MAX_BACKOFF_MS = 30 * 60_000;
 export const backoffMs = (failures: number): number =>
   Math.min(RETRY_INTERVAL_MS * 2 ** Math.max(0, failures - 1), MAX_BACKOFF_MS);
 
+/** A data_version whose full read failed, and when to try that same version again. */
+interface FailedRead {
+  version: string;
+  /** Failed reads of this version in a row. */
+  count: number;
+  /** Date.now() before which the version is not read again. */
+  retryAt: number;
+}
+
 /**
  * Logs what went wrong without DB text: our own errors name the table and column only, and
  * range-agg's name the table and a number. ClickHouseService already logged its error kind.
@@ -58,11 +67,12 @@ export class DailyStore implements OnApplicationBootstrap, OnApplicationShutdown
   private stopped = false;
 
   /**
-   * The data_version whose full read last failed (a broken table, an empty view). The same
-   * version is not read again until `retryAt`, so a broken rebuild does not make every check
-   * pull all tables from the shared DB. A new version is read at once.
+   * The data_version whose full read last failed (a broken table, an empty view) while an older
+   * snapshot is still serving. The same version is not read again until `retryAt`, so a broken
+   * rebuild does not make every check pull all tables from the shared DB. A new version is read
+   * at once. Before the first snapshot there is no backoff (see check()).
    */
-  private failed: { version: string; count: number; retryAt: number } | undefined;
+  private failed: FailedRead | undefined;
 
   constructor(@Inject(DAILY_SOURCE) private readonly source: DailySource) {}
 
@@ -143,7 +153,9 @@ export class DailyStore implements OnApplicationBootstrap, OnApplicationShutdown
     } catch (error) {
       let retry = '';
       // Only a failed full read backs off; a failed version check (DB down) is cheap to repeat.
-      if (version !== undefined) {
+      // Before the first snapshot the server answers 503, so it keeps reading every
+      // RETRY_INTERVAL_MS: the deploy healthcheck (about 2 minutes) needs those retries.
+      if (version !== undefined && this.snapshot) {
         const count = this.failed?.version === version ? this.failed.count + 1 : 1;
         const waitMs = backoffMs(count);
         this.failed = { version, count, retryAt: Date.now() + waitMs };

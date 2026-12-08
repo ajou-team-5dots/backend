@@ -122,7 +122,7 @@ describe('DailyStore', () => {
     expect(readAll).toHaveBeenCalledOnce();
   });
 
-  it('읽기에 실패한 버전은 간격을 두 배씩 늘려 다시 읽고, 새 버전은 바로 읽는다', async () => {
+  it('첫 읽기 뒤에는 실패한 버전을 간격을 두 배씩 늘려 다시 읽고, 새 버전은 바로 읽는다', async () => {
     vi.useFakeTimers();
     const { store, source, readAll } = setup();
     await store.refresh();
@@ -153,6 +153,36 @@ describe('DailyStore', () => {
     source.data = dailyRaw();
     await expect(store.refresh()).resolves.toBe(true);
     expect(readAll).toHaveBeenCalledTimes(5);
+  });
+
+  it('첫 읽기 전에는 같은 버전이 계속 실패해도 매번 다시 읽는다(백오프 없음)', async () => {
+    vi.useFakeTimers();
+    const broken = dailyRaw();
+    const [row] = broken.tables.mon;
+    if (row) {
+      row.enc = null;
+    }
+    const { store, source, readAll } = setup(new FakeDailySource(V1, broken));
+    await expect(store.refresh()).resolves.toBe(false);
+    await expect(store.refresh()).resolves.toBe(false);
+    await expect(store.refresh()).resolves.toBe(false);
+    expect(readAll).toHaveBeenCalledTimes(3);
+
+    // Once the data is fixed (same version), the next read succeeds at once.
+    source.data = dailyRaw();
+    await expect(store.refresh()).resolves.toBe(true);
+    expect(readAll).toHaveBeenCalledTimes(4);
+  });
+
+  it('첫 읽기 전에는 RETRY_INTERVAL_MS마다 다시 읽는다', async () => {
+    vi.useFakeTimers();
+    const { store, readAll } = setup();
+    readAll.mockRejectedValue(new Error('down'));
+    store.onApplicationBootstrap();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(RETRY_INTERVAL_MS * 5);
+    expect(readAll).toHaveBeenCalledTimes(6);
+    store.onApplicationShutdown();
   });
 
   it('재시도 간격은 RETRY_INTERVAL_MS부터 두 배씩, MAX_BACKOFF_MS에서 멈춘다', () => {
