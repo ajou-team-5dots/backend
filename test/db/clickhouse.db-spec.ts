@@ -3,7 +3,9 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 
 import { AppModule } from '../../src/app.module.js';
+import { DAILY_SOURCE } from '../../src/daily/daily-source.js';
 import { API_KEY_HEADER } from '../../src/security/api-key.guard.js';
+import { FakeDailySource } from '../fixtures/daily-raw.js';
 import { TEST_API_KEY } from '../test-env.js';
 
 // Needs a real ClickHouse (CLICKHOUSE_* in .env). Run with `pnpm test:db`; not part of
@@ -12,7 +14,12 @@ describe('ClickHouse (실제 DB)', () => {
   let app: INestApplication;
 
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    // The daily tables are not part of this test. Read for real, the startup read would still be
+    // running when the app closes and end in ECONNRESET; daily.db-spec.ts reads them.
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(DAILY_SOURCE)
+      .useValue(new FakeDailySource())
+      .compile();
     app = moduleRef.createNestApplication();
     await app.init();
   });
