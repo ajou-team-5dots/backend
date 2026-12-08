@@ -7,7 +7,9 @@ import { configureApp } from '../src/app.setup.js';
 import { QueryCacheService } from '../src/cache/query-cache.service.js';
 import { API_KEY_HEADER } from '../src/security/api-key.guard.js';
 import { ClickHouseService } from '../src/clickhouse/clickhouse.service.js';
+import { DAILY_SOURCE } from '../src/daily/daily-source.js';
 
+import { FakeDailySource } from './fixtures/daily-raw.js';
 import { TEST_API_KEY } from './test-env.js';
 
 // No database: checks routing and query validation with a stubbed ClickHouseService.
@@ -19,6 +21,9 @@ describe('GET /encounters/count (e2e)', () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ClickHouseService)
       .useValue({ query, onApplicationShutdown: vi.fn() })
+      // The daily tables are not part of this test: keep the loader off ClickHouseService.
+      .overrideProvider(DAILY_SOURCE)
+      .useValue(new FakeDailySource())
       .compile();
 
     app = configureApp(moduleRef.createNestApplication<NestExpressApplication>());

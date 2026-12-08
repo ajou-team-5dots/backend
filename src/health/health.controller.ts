@@ -1,6 +1,7 @@
 import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
 
 import { ClickHouseService } from '../clickhouse/clickhouse.service.js';
+import { DailyStore } from '../daily/daily-store.service.js';
 import { Public } from '../security/public.decorator.js';
 
 export interface HealthStatus {
@@ -9,12 +10,20 @@ export interface HealthStatus {
 
 @Controller('health')
 export class HealthController {
-  constructor(private readonly clickHouse: ClickHouseService) {}
+  constructor(
+    private readonly clickHouse: ClickHouseService,
+    private readonly daily: DailyStore,
+  ) {}
 
-  /** Liveness only (Docker healthcheck, load balancer): no key needed, reveals nothing. */
+  /**
+   * Ready to serve (Docker healthcheck, load balancer): no key needed, reveals nothing.
+   * 503 with Retry-After until the daily tables are in memory, so a deploy only passes its
+   * healthcheck once screen APIs can answer.
+   */
   @Public()
   @Get()
   check(): HealthStatus {
+    this.daily.current();
     return { status: 'ok' };
   }
 

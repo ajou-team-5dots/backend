@@ -52,6 +52,7 @@ src/config/                 환경 변수 검증 (zod). 키가 없거나 틀리�
 src/clickhouse/             공유 ClickHouse 클라이언트. ClickHouseService.query(sql, params)
 src/cache/                  조회 결과 캐시. QueryCacheService.wrap(key, load) (전역)
 src/precomputed/            미리 계산 JSON. PrecomputedService.read(name)
+src/daily/                  화면용 집계표(mart.daily_* 9개 + mart.meta_* 6개)를 메모리에. DailyStore.current() (요청마다 한 번)
 src/common/                 ZodValidationPipe 등 공용 부품, 기준값 criteria.ts
 src/types/                  응답 타입 (frontend가 복사해 쓴다. 기준은 여기)
 src/<기능>/                 기능 하나 = 모듈 하나 (예: health/, encounters/)

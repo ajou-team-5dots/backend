@@ -4,6 +4,7 @@ import { ConfigModule } from '@nestjs/config';
 import { AdminModule } from './admin/admin.module.js';
 import { QueryCacheModule } from './cache/query-cache.module.js';
 import { validateEnv } from './config/env.schema.js';
+import { DailyModule } from './daily/daily.module.js';
 import { EncountersModule } from './encounters/encounters.module.js';
 import { HealthModule } from './health/health.module.js';
 import { SecurityModule } from './security/security.module.js';
@@ -15,6 +16,7 @@ import { SecurityModule } from './security/security.module.js';
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
     SecurityModule,
     QueryCacheModule,
+    DailyModule,
     HealthModule,
     EncountersModule,
     AdminModule,

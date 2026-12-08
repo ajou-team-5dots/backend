@@ -6,9 +6,12 @@ import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/app.setup.js';
 import { QueryCacheService } from '../src/cache/query-cache.service.js';
 import { ClickHouseService } from '../src/clickhouse/clickhouse.service.js';
+import { DAILY_SOURCE } from '../src/daily/daily-source.js';
+import { DailyStore } from '../src/daily/daily-store.service.js';
 import { API_KEY_HEADER } from '../src/security/api-key.guard.js';
 import { REVALIDATE_TOKEN_HEADER } from '../src/security/revalidate-token.guard.js';
 
+import { FakeDailySource } from './fixtures/daily-raw.js';
 import { TEST_API_KEY, TEST_REVALIDATE_TOKEN } from './test-env.js';
 
 const CLEAR = '/admin/cache/clear';
@@ -22,9 +25,13 @@ describe('POST /admin/cache/clear (e2e)', () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ClickHouseService)
       .useValue({ onApplicationShutdown: vi.fn() })
+      .overrideProvider(DAILY_SOURCE)
+      .useValue(new FakeDailySource())
       .compile();
     app = configureApp(moduleRef.createNestApplication<NestExpressApplication>());
     await app.init();
+    // /health answers 503 until the daily tables are read.
+    await app.get(DailyStore).refresh();
     cache = app.get(QueryCacheService);
   });
 
