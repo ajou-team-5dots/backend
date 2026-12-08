@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 
 import { AdminModule } from './admin/admin.module.js';
 import { QueryCacheModule } from './cache/query-cache.module.js';
+import { CatalogModule } from './catalog/catalog.module.js';
 import { validateEnv } from './config/env.schema.js';
 import { DailyModule } from './daily/daily.module.js';
 import { EncountersModule } from './encounters/encounters.module.js';
@@ -19,6 +20,7 @@ import { SecurityModule } from './security/security.module.js';
     DailyModule,
     HealthModule,
     EncountersModule,
+    CatalogModule,
     AdminModule,
   ],
 })
