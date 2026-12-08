@@ -57,3 +57,10 @@ export const MIDBOSS_PREFIX = [
   'abyss_beast',
   'abyss_colossus',
 ] as const;
+
+// Screen API (SCREEN_API_GUIDE.md, dashboard_v3/backend/export_web.py).
+
+/** `/catalog` monsters: encounters over all days ≥ this (export_web.py `MIN_MON`). */
+export const MIN_MONSTER_ENC = 30;
+/** Monster places in `/catalog` and `/monsters/{id}`: that place's encounters ≥ this (`MIN_PLACE`). */
+export const MIN_PLACE_ENC = 20;
