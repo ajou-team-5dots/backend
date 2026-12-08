@@ -1,0 +1,62 @@
+# Server: CI builds the image and pushes it to GHCR; the VM only pulls it (docs/DEPLOY.md).
+#   /opt/backend/compose/compose.yaml   this file, copied by every deploy
+#   /opt/backend/compose/.env           APP_IMAGE=<image>:<commit sha> only, written by the deploy
+#   /opt/backend/.env                   secrets, by hand (env_file below)
+#   /opt/backend/compose/compose.override.yaml   optional, VM only, by hand: compose merges it
+#                                       automatically (extra mounts etc.); deploys never touch it
+# Laptop: docker compose up --build (APP_IMAGE unset -> local 5dots-backend:latest).
+# A fixed project name, so a VM deployed from the older /opt/backend/app folder hands over the
+# same container instead of starting a second one on port 3000.
+name: 5dots-backend
+
+services:
+  backend:
+    build: .
+    image: ${APP_IMAGE:-5dots-backend:latest}
+    # Created once by hand on the server (chmod 600). Deploys never touch it. See docs/ENV.md.
+    # Optional so `docker compose build` / `config` also work on a laptop; without it the app
+    # itself stops at startup with the missing key names.
+    env_file:
+      - path: /opt/backend/.env
+        required: false
+        # Values are taken literally: a password containing `$` is not expanded as a variable.
+        format: raw
+    # Fixed here, not in .env: `environment` wins over env_file, so a stray value there is ignored.
+    # PRECOMPUTED_DIR points at the batch JSON baked into the image (see Dockerfile).
+    environment:
+      NODE_ENV: production
+      PORT: '3000'
+      PRECOMPUTED_DIR: /app/data/precomputed
+    restart: unless-stopped
+    # Loopback only: nginx on the VM (80/443, certbot) is the one public way in and proxies to
+    # 127.0.0.1:3000, so port 3000 is never reachable from outside. On a laptop the API is still
+    # at http://localhost:3000.
+    ports:
+      - '127.0.0.1:3000:3000'
+    # The app only reads its files and talks over the network: no writable root filesystem, no
+    # Linux capabilities, and no way to gain privileges (setuid) if something gets in.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      # The slim image has no curl, so probe with Node's built-in fetch.
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+      # Checks every 2 s while starting, so `up --wait` returns soon after the app is ready.
+      start_interval: 2s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'

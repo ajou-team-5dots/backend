@@ -1,0 +1,131 @@
+name: Deploy
+
+# verify -> build (arm64 image to GHCR) -> deploy (the VM pulls it over Tailscale + SSH key).
+# See docs/DEPLOY.md, "자동 배포". Runs on main, or by hand (Run workflow). Never on
+# pull_request, so a fork can neither push an image nor reach the VM.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time; a newer one waits instead of cancelling a deploy halfway.
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/5dots-backend
+
+jobs:
+  # A commit that fails the checks is never built or deployed.
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm build
+
+  build:
+    needs: verify
+    # Native arm64 build: the VM (t4g.small) is ARM, and building there would take its 2 GB.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/arm64
+          push: true
+          # Re-pull the node base image so a rebuild picks up its security fixes.
+          pull: true
+          # The commit SHA tag is what the VM runs and what --rollback returns to.
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Secrets live in this environment; required reviewers and allowed branches are set there.
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    # Secrets reach the shell only through env, never pasted into the script text.
+    # SSH_HOST is the VM's Tailscale IP; as a secret it is masked in the (public) logs.
+    env:
+      SSH_HOST: ${{ secrets.SSH_HOST }}
+      SSH_USER: ${{ secrets.SSH_USER }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The runner joins the tailnet as a short-lived tag:ci node and reaches the VM on its
+      # Tailscale IP, so port 22 stays closed to the internet. Logged out when the job ends.
+      - uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+          log-mode: quiet
+
+      - name: SSH key
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -q -H "$SSH_HOST" >> ~/.ssh/known_hosts 2> /dev/null
+
+      - name: Copy compose.yaml and the deploy script
+        # /opt/backend/.env (secrets) is never sent: it lives only on the VM.
+        run: |
+          scp -q -i ~/.ssh/deploy_key \
+            compose.yaml scripts/deploy-remote.sh "${SSH_USER}@${SSH_HOST}:/opt/backend/compose/"
+
+      - name: Pull and start on the VM
+        # The GHCR token goes over stdin only (on the ssh command line `ps` on the VM would show
+        # it). It is this job's GITHUB_TOKEN with packages: read, valid only while the job runs.
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+          APP_IMAGE: ${{ env.IMAGE }}:${{ github.sha }}
+        run: |
+          printf '%s\n' "$GHCR_TOKEN" | ssh -i ~/.ssh/deploy_key "${SSH_USER}@${SSH_HOST}" \
+            "bash /opt/backend/compose/deploy-remote.sh --login '${GHCR_USER}' '${APP_IMAGE}'"
+
+      - name: Health check
+        # Asked from inside the VM: the app listens on loopback only, behind nginx. The public
+        # https://<api domain>/health also works but would put the domain in this public repo.
+        run: |
+          ssh -i ~/.ssh/deploy_key "${SSH_USER}@${SSH_HOST}" \
+            'curl -fsS --retry 5 --retry-delay 3 --retry-all-errors http://localhost:3000/health'
