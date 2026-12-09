@@ -9,6 +9,7 @@ import { DailyModule } from './daily/daily.module.js';
 import { DungeonsModule } from './dungeons/dungeons.module.js';
 import { EncountersModule } from './encounters/encounters.module.js';
 import { HealthModule } from './health/health.module.js';
+import { MonstersModule } from './monsters/monsters.module.js';
 import { OverviewModule } from './overview/overview.module.js';
 import { SecurityModule } from './security/security.module.js';
 
@@ -25,6 +26,7 @@ import { SecurityModule } from './security/security.module.js';
     CatalogModule,
     OverviewModule,
     DungeonsModule,
+    MonstersModule,
     AdminModule,
   ],
 })

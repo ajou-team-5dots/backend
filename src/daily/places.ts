@@ -1,4 +1,5 @@
-import type { DungeonId, MonsterPlace } from '../types/screen-api.js';
+import { MIN_PLACE_ENC } from '../common/criteria.js';
+import type { DungeonId, MonsterPlace, MonsterPlaceEnc } from '../types/screen-api.js';
 
 /** A dungeon's API id and its name in the data (`kind` in the daily tables). */
 export interface Dungeon {
@@ -18,8 +19,10 @@ export const DUNGEONS: readonly Dungeon[] = [
 export const DUNGEON_STAGES: readonly number[] = [2, 3, 4, 5];
 
 const FIELD = '필드';
+/** The field's place key (stage 0). */
+export const FIELD_PLACE = `${FIELD}|0`;
 /** Dungeon runs whose kind is unknown; the data starts the place with this text. */
-const UNKNOWN_PREFIX = '종류 모름';
+export const UNKNOWN_PREFIX = '종류 모름';
 
 const DUNGEON_ID_BY_NAME = new Map(DUNGEONS.map(({ id, name }) => [name, id]));
 
@@ -44,4 +47,38 @@ export const placeToArea = (place: string): MonsterPlace | null => {
   }
   const id = DUNGEON_ID_BY_NAME.get(kind);
   return id !== undefined && DUNGEON_STAGES.includes(stage) ? { area: id, stage } : null;
+};
+
+/** Two places are the same when both are given and match. */
+export const samePlace = (a: MonsterPlace | null, b: MonsterPlace | null): boolean =>
+  a !== null && b !== null && a.area === b.area && a.stage === b.stage;
+
+interface PlaceList {
+  places: MonsterPlaceEnc[];
+  /** Places with enough encounters that the API cannot name (e.g. '필드|3'), left out. */
+  dropped: number;
+}
+
+/**
+ * A monster's places with MIN_PLACE_ENC or more encounters, most first (export_web.py `places`),
+ * from encounters per place key in first-seen order: equal counts keep that order. Shared by
+ * `/catalog` and `/monsters/{monsterId}`.
+ */
+export const monsterPlaceList = (places: ReadonlyMap<string, number>): PlaceList => {
+  const out: MonsterPlaceEnc[] = [];
+  let dropped = 0;
+  // Array.prototype.sort is stable: equal counts keep their first-seen order.
+  [...places]
+    .filter(([, enc]) => enc >= MIN_PLACE_ENC)
+    .sort(([, a], [, b]) => b - a)
+    .forEach(([place, enc]) => {
+      // A place the API cannot name is left out rather than sent in an undefined shape.
+      const area = placeToArea(place);
+      if (area === null) {
+        dropped += 1;
+      } else {
+        out.push({ ...area, enc });
+      }
+    });
+  return { places: out, dropped };
 };

@@ -66,3 +66,8 @@ export const MIN_MONSTER_ENC = 30;
 export const MIN_PLACE_ENC = 20;
 /** Screen cards mark a value `low` (faded) below this sample size (period.py `MIN_N`). */
 export const MIN_SAMPLE_N = 30;
+/**
+ * Monster readiness bands: below this many distinct players the count is not shown (`null`) and
+ * the band is `low` (SCREEN_API_GUIDE.md 5장 `readiness`; period.py shows every count).
+ */
+export const MIN_BAND_PLAYERS = 5;
