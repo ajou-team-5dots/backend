@@ -60,7 +60,7 @@ jobs:
           context: .
           platforms: linux/arm64
           push: true
-          # Re-pull the node base image so a rebuild picks up its security fixes.
+          # The base image is pinned by digest in the Dockerfile; pull checks it against the registry.
           pull: true
           # The commit SHA tag is what the VM runs and what --rollback returns to.
           tags: |
@@ -97,19 +97,29 @@ jobs:
           tags: tag:ci
           log-mode: quiet
 
-      - name: SSH key
+      # The VM's host key comes from the SSH_KNOWN_HOSTS secret (recorded once from a trusted
+      # machine, DEPLOY.md 5절), not from ssh-keyscan at run time: a scan trusts whatever answers on
+      # that address. Without the secret the job stops before connecting.
+      - name: SSH key and known host
         env:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        # Every ssh/scp below passes StrictHostKeyChecking=yes: a host not in this file is refused.
         run: |
+          if [ -z "$SSH_KNOWN_HOSTS" ]; then
+            echo '::error::SSH_KNOWN_HOSTS secret이 없습니다 (docs/DEPLOY.md 5절 준비물 체크리스트)'
+            exit 1
+          fi
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -q -H "$SSH_HOST" >> ~/.ssh/known_hosts 2> /dev/null
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
 
       - name: Copy compose.yaml and the deploy script
         # /opt/backend/.env (secrets) is never sent: it lives only on the VM.
         run: |
-          scp -q -i ~/.ssh/deploy_key \
+          scp -q -o StrictHostKeyChecking=yes -i ~/.ssh/deploy_key \
             compose.yaml scripts/deploy-remote.sh "${SSH_USER}@${SSH_HOST}:/opt/backend/compose/"
 
       - name: Pull and start on the VM
@@ -120,12 +130,12 @@ jobs:
           GHCR_USER: ${{ github.actor }}
           APP_IMAGE: ${{ env.IMAGE }}:${{ github.sha }}
         run: |
-          printf '%s\n' "$GHCR_TOKEN" | ssh -i ~/.ssh/deploy_key "${SSH_USER}@${SSH_HOST}" \
+          printf '%s\n' "$GHCR_TOKEN" | ssh -o StrictHostKeyChecking=yes -i ~/.ssh/deploy_key "${SSH_USER}@${SSH_HOST}" \
             "bash /opt/backend/compose/deploy-remote.sh --login '${GHCR_USER}' '${APP_IMAGE}'"
 
       - name: Health check
         # Asked from inside the VM: the app listens on loopback only, behind nginx. The public
         # https://<api domain>/health also works but would put the domain in this public repo.
         run: |
-          ssh -i ~/.ssh/deploy_key "${SSH_USER}@${SSH_HOST}" \
+          ssh -o StrictHostKeyChecking=yes -i ~/.ssh/deploy_key "${SSH_USER}@${SSH_HOST}" \
             'curl -fsS --retry 5 --retry-delay 3 --retry-all-errors http://localhost:3000/health'

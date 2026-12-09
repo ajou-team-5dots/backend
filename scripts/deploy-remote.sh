@@ -11,11 +11,20 @@
 # The image is never built here. APP_IMAGE goes into compose/.env (that file holds nothing else);
 # the secrets in /opt/backend/.env are never touched. If the new image does not become healthy,
 # the previous one is started again and the script exits 1.
-# No `set -x`: Actions logs are public for this public repo.
+# No `set -x`: Actions logs are public for this public repo. For the same reason container logs
+# (private addresses, DB error text) never go to stdout: they are saved under LOG_DIR on the VM
+# and only the file path is printed.
 set -euo pipefail
 
 DIR=/opt/backend/compose
+ENV_FILE=/opt/backend/.env
+LOG_DIR=/opt/backend/logs
 WAIT_SECONDS=120
+# ghcr.io/<owner>/5dots-backend:<full commit SHA>, the only images CI builds. Checked before the
+# value reaches compose/.env or docker, so nothing else can be started through this script.
+IMAGE_RE='^ghcr\.io/[a-z0-9]([a-z0-9-]*[a-z0-9])?/5dots-backend:[0-9a-f]{40}$'
+# A GitHub login (github.actor), optionally a bot account.
+USER_RE='^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\[bot\])?$'
 
 log() { printf '[deploy] %s\n' "$*"; }
 fail() {
@@ -27,7 +36,10 @@ cd "$DIR"
 # One deploy at a time on this VM (Actions concurrency does not cover a manual run).
 exec 9> "$DIR/.deploy.lock"
 flock -n 9 || fail "다른 배포가 진행 중"
-[ -f /opt/backend/.env ] || fail "/opt/backend/.env 없음 (DEPLOY.md 2절)"
+[ -f "$ENV_FILE" ] || fail "$ENV_FILE 없음 (DEPLOY.md 2절)"
+# Secrets: only the user running compose may read them (DEPLOY.md 2절).
+env_mode=$(stat -c '%a' "$ENV_FILE")
+[ "$env_mode" = 600 ] || fail "$ENV_FILE 권한이 600이 아님(지금 $env_mode): chmod 600 $ENV_FILE"
 [ -f compose.yaml ] || fail "compose.yaml 없음"
 # Every `docker compose` call below runs here without -f, so compose also merges a VM-only
 # compose.override.yaml when one exists (mounts, port tweaks). Deploys copy compose.yaml only and
@@ -44,11 +56,29 @@ start() {
 
 current() { cat .deployed-image 2> /dev/null || true; }
 
+valid_image() { [[ "$1" =~ $IMAGE_RE ]]; }
+
+# Saves the last container logs to a file only the VM user can read and prints its path.
+save_logs() {
+  local file
+  file="$LOG_DIR/deploy-$(date -u +%Y%m%dT%H%M%SZ).log"
+  (
+    umask 077
+    mkdir -p "$LOG_DIR"
+    docker compose logs --no-color --tail 100 backend > "$file" 2>&1 || true
+  )
+  log "컨테이너 로그를 VM에 저장함: $file"
+}
+
 if [ "${1:-}" = "--rollback" ]; then
   previous=$(cat .previous-image 2> /dev/null || true)
   [ -n "$previous" ] || fail "되돌릴 이전 이미지 기록(.previous-image) 없음"
+  valid_image "$previous" || fail ".previous-image 형식이 이미지 규칙과 다름"
   log "이전 이미지로 되돌림: ${previous##*:}"
-  start "$previous" || fail "이전 이미지도 healthy가 되지 않음: docker compose logs --tail 50 backend"
+  if ! start "$previous"; then
+    save_logs
+    fail "이전 이미지도 healthy가 되지 않음"
+  fi
   current > .previous-image
   printf '%s\n' "$previous" > .deployed-image
   log "되돌리기 완료"
@@ -58,9 +88,12 @@ fi
 registry_user=""
 if [ "${1:-}" = "--login" ]; then
   registry_user="${2:?--login 뒤에 사용자 이름}"
+  [[ "$registry_user" =~ $USER_RE ]] || fail "--login 사용자 이름 형식 오류"
   shift 2
 fi
-image="${1:?배포할 이미지 (예: ghcr.io/<owner>/5dots-backend:<sha>)}"
+image="${1:?배포할 이미지 (예: ghcr.io/<owner>/5dots-backend:<커밋 SHA 40자>)}"
+# The value itself is not echoed: it came from outside this script.
+valid_image "$image" || fail "이미지 형식 오류: ghcr.io/<owner>/5dots-backend:<커밋 SHA 40자>만 받음"
 
 if [ -n "$registry_user" ]; then
   # The token is read from stdin and passed on through a pipe only.
@@ -76,8 +109,8 @@ docker pull --quiet "$image" > /dev/null || fail "이미지를 받지 못함: �
 before=$(current)
 log "새 이미지로 시작하고 healthy까지 기다림 (최대 ${WAIT_SECONDS}초)"
 if ! start "$image"; then
-  docker compose logs --tail 30 backend || true
-  if [ -n "$before" ]; then
+  save_logs
+  if [ -n "$before" ] && valid_image "$before"; then
     log "직전 이미지로 되돌림: ${before##*:}"
     start "$before" || fail "직전 이미지도 healthy가 되지 않음"
     fail "새 이미지가 healthy가 되지 않아 직전 이미지로 되돌렸음"
