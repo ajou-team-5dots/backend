@@ -64,3 +64,5 @@ export const MIDBOSS_PREFIX = [
 export const MIN_MONSTER_ENC = 30;
 /** Monster places in `/catalog` and `/monsters/{id}`: that place's encounters ≥ this (`MIN_PLACE`). */
 export const MIN_PLACE_ENC = 20;
+/** Screen cards mark a value `low` (faded) below this sample size (period.py `MIN_N`). */
+export const MIN_SAMPLE_N = 30;

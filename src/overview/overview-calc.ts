@@ -1,9 +1,10 @@
+import { MIN_SAMPLE_N } from '../common/criteria.js';
 import type { DailySnapshot } from '../daily/daily-snapshot.js';
 import { DAY_INDEX_KEY } from '../daily/daily-tables.js';
 import { dayIndexes, periodOf } from '../daily/period.js';
 import { DUNGEONS } from '../daily/places.js';
-import { median, pctVec, perDay, r4, rate, vectorOr } from '../daily/values.js';
-import { type DayRange, EMPTY_GROUP, type Group } from '../lib/range-agg/index.js';
+import { lookup, median, pctVec, perDay, r4, rate, sum, vectorOr } from '../daily/values.js';
+import type { DayRange, Group } from '../lib/range-agg/index.js';
 import type {
   DifficultyCell,
   DifficultyMetric,
@@ -31,8 +32,6 @@ export interface DifficultyArgs {
   compare: DayRange | undefined;
 }
 
-/** Sample size below which a value is marked `low` (period.py `MIN_N`). */
-const MIN_N = 30;
 /** Slots of daily_prog: kills by field · stage 1~5, mining by rarity. Names stay with the screen. */
 const KILL_SLOTS = 6;
 const MINE_SLOTS = 4;
@@ -42,14 +41,6 @@ const DIFF_METRICS: readonly DifficultyMetric[] = ['death', 'kill', 'ttk', 'hp']
 
 const byDungeon = <T>(make: (name: string) => T): Record<DungeonId, T> =>
   Object.fromEntries(DUNGEONS.map(({ id, name }) => [id, make(name)])) as Record<DungeonId, T>;
-
-/** Groups by their key values, looked up with EMPTY_GROUP for a key with no rows. */
-const lookup = (groups: Group[], cols: string[]): ((...key: (string | number)[]) => Group) => {
-  const map = new Map(groups.map((g) => [cols.map((c) => g.key(c)).join('|'), g]));
-  return (...key) => map.get(key.join('|')) ?? EMPTY_GROUP;
-};
-
-const sum = (v: readonly number[]): number => v.reduce((a, b) => a + b, 0);
 
 export const buildOverview = (
   snapshot: DailySnapshot,
@@ -160,7 +151,7 @@ export const buildDifficulty = (
             nView: nv,
             nCmp: nc,
             diff: v !== null && c !== null && c !== 0 ? r4((100 * (v - c)) / c) : null,
-            low: nv < MIN_N || nc < MIN_N,
+            low: nv < MIN_SAMPLE_N || nc < MIN_SAMPLE_N,
           },
         ];
       }),

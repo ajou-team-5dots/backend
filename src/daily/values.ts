@@ -1,4 +1,4 @@
-import type { Hist } from '../lib/range-agg/index.js';
+import { EMPTY_GROUP, type Group, type Hist } from '../lib/range-agg/index.js';
 
 /**
  * Value helpers of the reference implementation (period.js `r4`·`rate`·`perDay`·`pctVec`·`median`).
@@ -30,3 +30,15 @@ export const median = (hist: Hist, scale = 1): number | null => {
 /** A vector measure, or `size` zeros when the group had no rows (range-agg gives []). */
 export const vectorOr = (v: readonly number[], size: number): number[] =>
   v.length ? [...v] : Array.from({ length: size }, () => 0);
+
+/** Sum of a vector. */
+export const sum = (v: readonly number[]): number => v.reduce((a, b) => a + b, 0);
+
+/** Groups by their key values, looked up with EMPTY_GROUP for a key with no rows. */
+export const lookup = (
+  groups: readonly Group[],
+  cols: readonly string[],
+): ((...key: (string | number)[]) => Group) => {
+  const map = new Map(groups.map((g) => [cols.map((c) => g.key(c)).join('|'), g]));
+  return (...key) => map.get(key.join('|')) ?? EMPTY_GROUP;
+};

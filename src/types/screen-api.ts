@@ -141,3 +141,152 @@ export interface DifficultyResponse {
   compare: Period | null;
   rows: DifficultyRow[];
 }
+
+/** Which days a card adds up: the view (`to`·`days`) or every day with data. */
+export type Scope = 'period' | 'all';
+
+/**
+ * GET /dungeons/{dungeonId}/trend. The axis is the view, extended back to 7 days when shorter
+ * (cut at the first day). `period` is the view itself.
+ */
+export interface DungeonTrendResponse {
+  dataVersion: string;
+  period: Period;
+  /** The axis, YYYY-MM-DD. */
+  days: string[];
+  /** First day of the view (the axis may start earlier). */
+  viewFrom: string;
+  enc: number[];
+  /** Runs (dungeon entries). */
+  runs: number[];
+  /** Deaths per 100 encounters, null on a day without encounters. */
+  death: (number | null)[];
+  /** [deaths, encounters] per day. */
+  deathN: [number, number][];
+  /** Patches inside `days`, oldest first. */
+  events: PatchEvent[];
+}
+
+/** One stage's bar: shares of a bucket vector. `stage` 0 = every stage. */
+export interface StageBar {
+  stage: number;
+  /** Shares in percent, null when the vector is all zeros. */
+  pct: number[] | null;
+  /** Daily average of the vector's total. */
+  nPerDay: number | null;
+  /** The vector's total. */
+  n: number;
+  /** `n` below 30. */
+  low: boolean;
+}
+
+/** GET /dungeons/{dungeonId}/players: rows for every stage (0) and stages 2~5. */
+export interface DungeonPlayersResponse {
+  dataVersion: string;
+  period: Period;
+  scope: Scope;
+  /** Levels: 1–49 · 50–79 · 80–99 · 100 · 101+. */
+  level: StageBar[];
+  /** Armor: none · some · all six slots. */
+  armor: StageBar[];
+}
+
+export interface StageRunType {
+  stage: number;
+  /** Gathering · mixed · combat, in percent of classified runs; null when none. */
+  pct: number[] | null;
+  /** Classified runs per day. */
+  nPerDay: number | null;
+  /** Short (unclassified) runs per day. */
+  shortPerDay: number | null;
+  /** Runs: classified + short. */
+  n: number;
+  /** `n` below 30. */
+  low: boolean;
+}
+
+export interface DungeonSankey {
+  /** Runs. */
+  entry: number;
+  /** Fought straight away · fought after mining · never fought. */
+  pre: number[];
+  /** After the first fight: mining · next fight · leave · death. */
+  post: number[];
+  /** links[pre][post] for the two fighting `pre` slots. */
+  links: number[][];
+  perDay: { entry: number | null; pre: (number | null)[]; post: (number | null)[] };
+  /** Share of runs that fought, in percent. */
+  foughtShare: number | null;
+}
+
+/** GET /dungeons/{dungeonId}/flow. Stage rows: every stage (0) and stages 2~5. */
+export interface DungeonFlowResponse {
+  dataVersion: string;
+  period: Period;
+  scope: Scope;
+  runType: StageRunType[];
+  /** Encounters per run: 1–5 · 6–20 · 21–50 · 51+. */
+  encPerRun: StageBar[];
+  /** For the chosen stage (or every stage). */
+  sankey: DungeonSankey;
+  /** Time to the first fight: ≤30 s · 30 s–1 min · 1–3 min · >3 min. */
+  toFirst: StageBar[];
+  /** Time to the next fight: 10–30 s · 30 s–1 min · 1–3 min · >3 min · none. */
+  toNext: StageBar[];
+}
+
+export interface StageDeathRuns {
+  stage: number;
+  /** Runs with a death per 100 runs, null without runs. */
+  rate: number | null;
+  died: number;
+  n: number;
+}
+
+export interface DeathMap {
+  /** The one stage the map shows. */
+  stage: number;
+  /** Layers: movement · encounter start · death; cells = ring × 12 + direction. */
+  layers: number[][];
+  /** Per layer. */
+  totals: number[];
+  /** Per layer: the outermost ring (384+ blocks). */
+  outer: number[];
+}
+
+/** GET /dungeons/{dungeonId}/deaths */
+export interface DungeonDeathsResponse {
+  dataVersion: string;
+  period: Period;
+  scope: Scope;
+  /** Every stage (0) and stages 2~5. */
+  deathRuns: StageDeathRuns[];
+  map: DeathMap;
+}
+
+export interface DungeonMonsterRow {
+  monster: string;
+  /** Korean name; the id when the monster has none. */
+  name: string;
+  role: string | null;
+  grade: string | null;
+  encPerDay: number | null;
+  /** Deaths per 100 encounters. */
+  death100: number | null;
+  /** Median solo time to kill (s). */
+  ttk: number | null;
+  /** HP lost per encounter, percent of max HP. */
+  hp: number | null;
+  /** Median player level. */
+  level: number | null;
+  /** Fewer than 30 encounters. */
+  low: boolean;
+}
+
+/** GET /dungeons/{dungeonId}/monsters: boss summons left out, most encounters first. */
+export interface DungeonMonstersResponse {
+  dataVersion: string;
+  period: Period;
+  scope: Scope;
+  rows: DungeonMonsterRow[];
+}
