@@ -22,6 +22,17 @@ describe('ClickHouseDailySource', () => {
     expect(DATA_VERSION_SQL).toContain('FROM mart.data_version');
   });
 
+  it('SELECT *를 쓰지 않는다: 백과 설정값은 응답에 쓰는 7개 열만 읽는다', () => {
+    const sql = [...DAILY_TABLE_NAMES.map(dailyTableSql), ...Object.values(META_SQL)];
+    sql.forEach((query) => {
+      expect(query).not.toMatch(/SELECT \*/);
+    });
+    expect(META_SQL.codex).toBe(
+      'SELECT monster, `maxHp`, `attackDamage`, `attackInterval`, `attackRange`, ' +
+        '`detectionRange`, `pursuitRange`, `movementSpeed` FROM mart.meta_codex ORDER BY monster',
+    );
+  });
+
   it('표 9개와 메타 6개를 이름별로 모은다', async () => {
     const query = vi.fn((sql: string) => Promise.resolve([{ sql }]));
     const source = new ClickHouseDailySource({ query } as unknown as ClickHouseService);

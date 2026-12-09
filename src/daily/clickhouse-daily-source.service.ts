@@ -1,9 +1,24 @@
 import { Injectable } from '@nestjs/common';
 import { ClickHouseService } from '../clickhouse/clickhouse.service.js';
+import type { MonsterCodex } from '../types/screen-api.js';
 import type { DailyRawData, DailySource, RawMeta, RawRow } from './daily-source.js';
 import { DAILY_TABLE_NAMES, DAILY_TABLE_SPECS, type DailyTableName } from './daily-tables.js';
 
 const quote = (column: string): string => `\`${column}\``;
+
+/**
+ * The codex settings the API answers with (MonsterCodex). The view has 16 more columns (names,
+ * page links, images); reading only these keeps them out of memory and out of any later response.
+ */
+export const CODEX_COLUMNS = [
+  'maxHp',
+  'attackDamage',
+  'attackInterval',
+  'attackRange',
+  'detectionRange',
+  'pursuitRange',
+  'movementSpeed',
+] as const satisfies readonly (keyof MonsterCodex)[];
 
 /**
  * SELECT for one daily table. Columns are named one by one from DAILY_TABLE_SPECS (no SELECT *),
@@ -31,9 +46,9 @@ export const META_SQL: Readonly<Record<keyof RawMeta, string>> = {
   days: 'SELECT di, toString(day) AS day, label FROM mart.meta_days ORDER BY di',
   abilities: 'SELECT ability, kind, kindKo, label FROM mart.meta_abilities ORDER BY ability',
   monsters: 'SELECT monster, ko, role, tier FROM mart.meta_monsters ORDER BY monster',
-  // Game settings per monster (16 Nullable values, no player data): every column is kept, so a
-  // renamed or added setting does not break the read.
-  codex: 'SELECT * FROM mart.meta_codex ORDER BY monster',
+  // Game settings per monster (Nullable, no player data). A renamed column fails the read with
+  // the column name, instead of turning into null in the response.
+  codex: `SELECT monster, ${CODEX_COLUMNS.map(quote).join(', ')} FROM mart.meta_codex ORDER BY monster`,
   patches: 'SELECT toString(day) AS day, label FROM mart.meta_patches ORDER BY day',
   drops: 'SELECT monster, kills, i, name, rarity, p, q FROM mart.meta_drops ORDER BY monster, i',
 };
