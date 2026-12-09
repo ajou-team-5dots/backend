@@ -32,12 +32,12 @@
 - 선택 키는 `.env.example`처럼 `KEY=`로 비워 두면 기본값을 쓴다
 - `CLICKHOUSE_REQUEST_TIMEOUT_MS`: ClickHouse 요청 제한 시간. 이 시간이 지나면 조회는 실패로 끝나고(503), 실패한 결과는 캐시에 남지 않는다
 - `PRECOMPUTED_DIR`: Python 배치가 쓴 `<이름>.json`(`meta`, `patches`, `expected-risk`, `pentagon`, `h2-same-condition`)이 있는 폴더. 비워 두면 기본값은 **프로젝트 루트의 `data/precomputed`** 다. 테스트, `pnpm start:prod`, Docker 이미지의 `/app` 등 어디서 실행하든 같은 폴더를 가리킨다. 값을 직접 적을 때 상대 경로는 실행 위치 기준이므로 절대 경로를 권한다
-- `CACHE_TTL_MS`: ClickHouse 조회와 미리 계산 JSON을 프로세스 메모리에 기억하는 시간. ClickHouse 적재 직후에는 캐시를 비워야 새 값이 보인다(`REVALIDATE_TOKEN` 항목 참고)
+- `CACHE_TTL_MS`: 미리 계산 JSON 읽기 결과를 프로세스 메모리에 기억하는 시간. 화면 API(`mart` 집계표)는 이 캐시를 쓰지 않고 `mart.data_version`이 바뀌면 다시 읽는다
 - `API_KEYS`: `/health`를 뺀 모든 요청은 `x-api-key` 헤더가 이 중 하나와 같아야 한다. 없거나 틀리면 401(둘 다 같은 문구). `/health/db`도 키가 필요하다. 키는 쉼표로 두 개까지 받아, 새 키를 더하고 → Vercel 값을 바꾸고 → 옛 키를 빼는 순서로 중단 없이 바꾼다. **`NODE_ENV`를 `development`나 `test`로 명시했을 때만** 비워 둘 수 있고 그때 검사를 끈다(시작할 때 경고 로그 한 줄). `NODE_ENV`가 비어 있으면(기본값 development로 동작하더라도) 서버에서 API가 열리지 않도록 `API_KEYS`가 없으면 시작하지 않는다. production에서는 각 키가 64자 소문자 hex(`openssl rand -hex 32` 결과)여야 한다. 손으로 친 값이나 이 공개 저장소의 테스트 키는 거부한다
-- **요청 제한은 두지 않는다.** API 키 검사가 DB에 닿기 전에 걸러 내고, 사용자별 제한이 필요하면 Vercel(Next 서버) 쪽에서 한다
+- **앱에는 요청 제한을 두지 않는다.** API 키 검사가 DB에 닿기 전에 걸러 낸다. IP마다의 요청 수 제한은 VM의 nginx가 한다([DEPLOY.md](./DEPLOY.md#3-https-nginxcertbot-처음-한-번) 3절). 사용자별 제한이 필요하면 Vercel(Next 서버) 쪽에서 한다
 - `REVALIDATE_TOKEN`: `POST /admin/cache/clear`만 이 토큰(헤더 `x-revalidate-token`)으로 연다. API 키로는 열리지 않고, 이 토큰으로 다른 경로가 열리지도 않는다. 없거나 틀리면 401. 응답은 `{"cleared": <비운 항목 수>}`. production에서는 같은 64자 hex 규칙이 적용되며, **어느 환경이든 `API_KEYS` 중 하나와 같으면 시작하지 않는다**(`REVALIDATE_TOKEN(API_KEYS와 같음)`)
 - **`/admin/*` 경로는 API 키 대신 `REVALIDATE_TOKEN`으로 보호된다.** `AdminController` 전체가 API 키 검사에서 빠지므로, admin에 경로를 더하면 그 경로도 운영 토큰만으로 열린다. Next 서버(API 키)가 불러야 하는 경로는 admin이 아니라 기능 컨트롤러에 둔다
-- **ClickHouse 적재 뒤에는 이 엔드포인트를 부르거나 컨테이너를 다시 시작한다**(그래야 새 데이터와 새 몬스터 목록이 보인다. 안 하면 `CACHE_TTL_MS` 뒤). Python 배치 결과(미리 계산 JSON)는 이미지에 들어 있어 커밋 후 다시 빌드·배포해야 반영된다
+- 이 엔드포인트는 **VM 안에서 `localhost:3000`으로만** 부른다. 공개 주소의 `/admin/...`은 nginx가 막는다(DEPLOY.md 3절·7절). ClickHouse 적재 뒤 화면 API는 자동으로 새 값을 읽으므로 보통은 부를 일이 없다. Python 배치 결과(미리 계산 JSON)는 이미지에 들어 있어 커밋 후 다시 빌드·배포해야 반영된다
 
 ### 나중에 추가할 키
 

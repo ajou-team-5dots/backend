@@ -74,10 +74,34 @@ sudo apt-get install -y nginx certbot python3-certbot-nginx
 `/etc/nginx/sites-available/<이름>`을 만들고 `/etc/nginx/sites-enabled/`로 심볼릭 링크를 건 뒤 반영한다.
 
 ```nginx
+# 요청 수 제한(IP마다). 이 파일은 nginx.conf의 http 블록 안으로 include되므로 zone을 여기에 둔다.
+# - 화면 하나가 카드 요청을 5개 안팎 동시에 보낸다. Vercel 서버 함수들은 같은 출구 IP를 쓸 수 있어,
+#   사용자 여럿의 요청이 IP 하나로 모인다. 그래서 평소 초당 20개, 순간 40개까지 지연 없이 받는다
+# - 넘으면 429. 앱(Nest)에는 요청 제한을 두지 않는다(키 검사가 DB보다 먼저 막는다)
+limit_req_zone $binary_remote_addr zone=api:10m rate=20r/s;
+limit_conn_zone $binary_remote_addr zone=api_conn:10m;
+
 server {
     server_name <API 도메인>;
 
+    # 응답 헤더·오류 페이지에 nginx 버전을 싣지 않는다
+    server_tokens off;
+    # always: 오류 응답(401·429 등)에도 붙인다. HSTS는 HTTPS 응답에서만 브라우저가 따른다
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options "nosniff" always;
+
+    limit_req_status 429;
+    limit_conn_status 429;
+
+    # 운영 엔드포인트(POST /admin/cache/clear)는 밖에서 부르지 않는다. VM 안에서 localhost:3000으로
+    # 부른다(7절). ~*: 앱이 경로 대소문자를 가리지 않으므로(/ADMIN/...도 같은 경로) 여기서도 가리지 않는다
+    location ~* ^/admin(/|$) {
+        deny all;
+    }
+
     location / {
+        limit_req zone=api burst=40 nodelay;
+        limit_conn api_conn 20;
         proxy_pass http://127.0.0.1:3000;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -93,7 +117,9 @@ sudo certbot --nginx -d <API 도메인>   # 80→443 리디렉션 선택
 
 - DNS A 레코드가 VM 공인 IP(Elastic IP)를 가리켜야 하고, 보안 그룹 80 포트가 열려 있어야 인증서 발급과 갱신이 된다
 - 갱신은 certbot 패키지의 `certbot.timer`가 자동으로 한다. 확인은 `systemctl list-timers certbot.timer`, 시험은 `sudo certbot renew --dry-run`
-- 확인: `curl -s https://<API 도메인>/health` → `{"status":"ok"}`
+- 확인: `curl -s https://<API 도메인>/health` → `{"status":"ok"}`, `curl -s -o /dev/null -w '%{http_code}\n' -X POST https://<API 도메인>/admin/cache/clear` → `403`, `curl -sI https://<API 도메인>/health`에 `Strict-Transport-Security`·`X-Content-Type-Options`가 있고 `Server`가 버전 없이 `nginx`
+- 이미 동작 중인 VM은 위 예시와 지금 설정을 비교해 빠진 줄을 더하고 `sudo nginx -t && sudo systemctl reload nginx`로 반영한다. certbot이 더한 `listen 443`·인증서 줄은 그대로 둔다
+- 요청 제한에 걸리는지는 `sudo grep -c 'limiting requests' /var/log/nginx/error.log`로 본다. 화면이 429를 받으면 `rate`·`burst`를 올린다
 
 ## 4. 수동 배포
 
@@ -103,8 +129,10 @@ VM에서 직접 특정 커밋 이미지를 배포하려면 `/opt/backend/compose
 
 ```bash
 cd /opt/backend/compose
-bash deploy-remote.sh ghcr.io/<owner>/5dots-backend:<커밋 SHA>
+bash deploy-remote.sh ghcr.io/<owner>/5dots-backend:<커밋 SHA 40자>
 ```
+
+- 이미지 인자는 `ghcr.io/<owner>/5dots-backend:<커밋 SHA 40자>` 형식만 받는다(`latest`, 짧은 SHA, 다른 저장소는 거부)
 
 ### VM 폴더 구조
 
@@ -117,6 +145,7 @@ bash deploy-remote.sh ghcr.io/<owner>/5dots-backend:<커밋 SHA>
 | `/opt/backend/compose/.deployed-image`       | 지금 실행 중인 이미지 기록             | 배포 스크립트가 기록       |
 | `/opt/backend/compose/.previous-image`       | 직전 이미지 기록                       | 배포 스크립트가 기록       |
 | `/opt/backend/compose/.deploy.lock`          | 동시 배포 방지 잠금                    | 배포 스크립트가 사용       |
+| `/opt/backend/logs/deploy-<UTC 시각>.log`    | 실패한 배포의 컨테이너 로그(권한 600)  | 배포 스크립트가 기록       |
 
 ### VM 전용 override (선택)
 
@@ -137,16 +166,17 @@ services:
 
 `bash deploy-remote.sh [--login <user>] <image>` 순서:
 
-1. `/opt/backend/compose/.deploy.lock`으로 VM 내 동시 배포를 막고, `/opt/backend/.env`가 없으면 중단한다(`.env`는 건드리지 않는다)
+1. `/opt/backend/compose/.deploy.lock`으로 VM 내 동시 배포를 막고, `/opt/backend/.env`가 없거나 권한이 `600`이 아니면 중단한다(`.env`는 건드리지 않는다). 이미지 인자와 `--login` 사용자 이름은 형식을 검사해, 맞지 않으면 아무것도 바꾸지 않고 끝난다
 2. `--login`이 있으면 표준 입력으로 받은 토큰으로 `ghcr.io`에 로그인하고(종료 시 자동 로그아웃), 이미지를 `docker pull`한다(실패하면 서비스는 그대로 두고 끝난다)
 3. `compose/.env`에 `APP_IMAGE`를 쓰고 `docker compose up -d --no-build --wait`로 컨테이너를 띄운다(compose healthcheck = 컨테이너 안 `/health`, 시작 중 2초마다 확인, 최대 120초)
    - `/health`는 서버가 ClickHouse의 `mart.daily_*` 9개와 `mart.meta_*` 6개를 메모리에 다 읽은 뒤에만 200이고, 그 전에는 `503`(`Retry-After: 10`)이다. 그래서 읽기가 120초 안에 끝나야 배포가 통과한다(읽는 시간은 `pnpm test:db`가 출력하는 `읽기 …ms`로 확인. 운영 VM 기준 시간은 `확인 필요`). 첫 읽기 전에는 실패해도 10초마다 다시 읽는다. 이미 읽은 데이터로 응답하는 중에 새 버전 읽기가 실패하면, 그 같은 버전은 10초·20초·40초…처럼 간격을 두 배씩 늘려(최대 30분) 다시 읽는다(`data_version` 확인은 1분마다 그대로, 새 버전이 나오면 바로 읽는다)
    - EC2에 `mart.meta_*` 뷰 6개와 `mart.data_version`의 `DEPENDS ON`이 없으면 읽기가 계속 실패해 healthy가 되지 않는다
-4. healthy가 되지 않으면 최근 로그 30줄을 보여 주고 **직전 이미지로 자동 되돌린 뒤** 실패로 끝난다(첫 배포처럼 `.deployed-image`가 없으면 되돌리지 못하고 실패로만 끝난다)
+4. healthy가 되지 않으면 컨테이너 로그 마지막 100줄을 VM의 `/opt/backend/logs/deploy-<UTC 시각>.log`(권한 600)에 저장하고 **경로만** 출력한 뒤, **직전 이미지로 자동 되돌리고** 실패로 끝난다(첫 배포처럼 `.deployed-image`가 없으면 되돌리지 못하고 실패로만 끝난다). Actions 로그는 공개라서 컨테이너 로그(사설 주소, DB 오류 원문)를 거기에 찍지 않는다
 5. 성공하면 `.previous-image`·`.deployed-image`를 갱신하고, 지금·직전 이미지를 제외한 옛 이미지를 삭제한다
 
 - compose 프로젝트 이름은 `5dots-backend`로 고정돼 있다
-- 컨테이너는 읽기 전용 파일 시스템(`/tmp`만 쓰기 가능), 모든 Linux capability 제거, `no-new-privileges`로 돈다
+- 컨테이너는 읽기 전용 파일 시스템(`/tmp`만 쓰기 가능: 64MB, 실행·setuid 불가), 모든 Linux capability 제거, `no-new-privileges`로 돈다
+- 자원 상한: 메모리 1GB(스왑 없음), 프로세스·스레드 200개. 메모리를 넘으면 컨테이너만 재시작된다. 실제 사용량은 `docker stats --no-stream`으로 본다
 - 컨테이너는 `restart: unless-stopped`라 VM이 재부팅돼도 다시 뜬다
 - 로그는 `json-file`로 10MB씩 3개까지만 남는다
 
@@ -167,14 +197,20 @@ services:
 - [ ] 배포 전용 SSH 키 만들기(내 컴퓨터): `ssh-keygen -t ed25519 -N '' -C 5dots-backend-deploy -f ./deploy_key` → `deploy_key.pub`를 VM `~ubuntu/.ssh/authorized_keys`에 추가(`ssh -i <내 SSH 키> ubuntu@<백엔드 Tailscale IP> 'cat >> ~/.ssh/authorized_keys' < deploy_key.pub`) → 개인 키(`deploy_key`)는 아래 GitHub secret에 넣은 뒤 내 컴퓨터에서 지운다(팀원 개인 키를 재사용하지 않는다)
 - [ ] VM에 폴더 만들기: `mkdir -p /opt/backend/compose`(`ubuntu` 소유)
 - [ ] Tailscale: tailnet 정책이 `tag:ci` → 백엔드 VM 22번을 허용하는지 확인(지금은 전체 허용)하고, 백엔드 VM의 Tailscale SSH는 꺼 둔다(1절). OAuth client(Auth Keys 쓰기 권한, 태그 `tag:ci`)는 다른 프로젝트와 같은 것을 써도 된다
-- [ ] GitHub 저장소에 `production` environment 만들기(승인자·허용 브랜치는 선택) 후 secrets 5개 등록: `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`, `SSH_PRIVATE_KEY`(위 개인 키 전체), `SSH_HOST`(백엔드 **Tailscale IP**), `SSH_USER`(`ubuntu`). 앞 방식의 `DEPLOY_HOST`는 더 이상 쓰지 않는다
+- [ ] GitHub 저장소에 `production` environment 만들기(승인자·허용 브랜치는 선택) 후 secrets 6개 등록: `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`, `SSH_PRIVATE_KEY`(위 개인 키 전체), `SSH_HOST`(백엔드 **Tailscale IP**), `SSH_USER`(`ubuntu`), `SSH_KNOWN_HOSTS`(아래). 앞 방식의 `DEPLOY_HOST`는 더 이상 쓰지 않는다
+- [ ] `SSH_KNOWN_HOSTS`: VM의 SSH 호스트 키 한 줄. 배포 job은 이 줄에 있는 키만 믿고(`StrictHostKeyChecking=yes`), 없으면 접속 전에 실패한다
+  1. 믿을 수 있는 내 컴퓨터(tailnet 안)에서: `ssh-keyscan -t ed25519 <백엔드 Tailscale IP>` → `<IP> ssh-ed25519 AAAA…` 한 줄
+  2. 같은 키인지 VM에서 확인: `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`의 지문과 내 컴퓨터의 `ssh-keyscan -t ed25519 <IP> | ssh-keygen -lf -` 지문이 같아야 한다
+  3. 1번 줄 전체를 secret 값으로 넣는다. 호스트 이름이 `SSH_HOST`와 같은 값(Tailscale IP)이어야 한다
+  4. VM을 다시 만들거나 호스트 키가 바뀌면 이 secret도 바꾼다(안 바꾸면 `Host key verification failed`로 배포가 멈춘다)
 - [ ] GHCR 패키지 `5dots-backend`: 첫 빌드 때 생긴다. 패키지 설정에서 비공개(private)로 둔다
 - [ ] VM의 `/opt/backend/.env`는 지금처럼 사람이 직접 관리(2절)
 
 ### 실패했을 때 볼 것
 
 - Actions 로그에서 `[deploy]`로 시작하는 줄을 먼저 본다. pull 실패인지 healthy 실패인지, 자동 되돌리기 결과가 바로 나온다
-- 자세한 로그가 필요하면 VM에 접속해 `cd /opt/backend/compose && docker compose logs --tail 100 backend`를 본다
+- 컨테이너 로그는 Actions에 찍히지 않는다. `[deploy] 컨테이너 로그를 VM에 저장함: <경로>` 줄의 파일을 VM에서 본다(`cat <경로>`). 더 필요하면 `cd /opt/backend/compose && docker compose logs --tail 100 backend`
+- `Host key verification failed`: `SSH_KNOWN_HOSTS`가 VM의 지금 호스트 키와 다르다(위 체크리스트)
 
 ### 옛 방식에서 옮기기 (한 번)
 
@@ -185,7 +221,7 @@ services:
 
 ## 6. 확인
 
-VM의 `/opt/backend/compose` 폴더에서 `docker compose ps`·`logs`를 실행한다. `/health`만 키 없이 열리고, `/health/db`와 `/encounters/...`는 `x-api-key` 헤더가 필요하다. 키를 셸 기록에 남기지 않도록 먼저 입력받는다.
+VM의 `/opt/backend/compose` 폴더에서 `docker compose ps`·`logs`를 실행한다. `/health`만 키 없이 열리고, `/health/db`와 화면 API(`/catalog` 등)는 `x-api-key` 헤더가 필요하다. 키를 셸 기록에 남기지 않도록 먼저 입력받는다.
 
 ```bash
 read -rs API_KEY   # 키를 붙여 넣고 Enter (화면과 셸 기록에 남지 않는다)
@@ -193,10 +229,8 @@ docker compose ps                     # STATUS가 healthy인지 (healthcheck는 
 curl -s localhost:3000/health         # {"status":"ok"} (키 필요 없음)
 curl -s -o /dev/null -w '%{http_code}\n' localhost:3000/health/db                                            # 401 (키 없음)
 printf 'x-api-key: %s\n' "$API_KEY" | curl -s -o /dev/null -w '%{http_code}\n' -H @- localhost:3000/health/db   # 200. 503이면 DB 연결 실패
-printf 'x-api-key: %s\n' "$API_KEY" | curl -s -H @- 'localhost:3000/encounters/count?monster=small_zombie&heavy=include&period=current'
-# {"monster":"small_zombie","encounters":4429,"known":true}
-printf 'x-api-key: %s\n' "$API_KEY" | curl -s -H @- 'localhost:3000/encounters/count?monster=nobody'
-# {"monster":"nobody","encounters":0,"known":false}
+printf 'x-api-key: %s\n' "$API_KEY" | curl -s -o /dev/null -w '%{http_code}\n' -H @- localhost:3000/catalog   # 200
+printf 'x-api-key: %s\n' "$API_KEY" | curl -s -H @- localhost:3000/catalog | head -c 300; echo   # {"dataVersion":"…","days":[…
 docker compose logs --tail 100 backend
 unset API_KEY
 ```
@@ -212,7 +246,9 @@ unset API_KEY
 
 ## 7. ClickHouse 적재 뒤 캐시 비우기
 
-ClickHouse 적재 뒤에는 캐시를 비워야 새 데이터와 새 몬스터 목록이 보인다(안 하면 `CACHE_TTL_MS`, 기본 1시간 뒤). **미리 계산 JSON(Python 배치 결과)은 이미지에 들어 있으므로** `data/precomputed`에 커밋한 뒤 `main`에 머지해 자동 배포(또는 `Run workflow`)로 반영한다(새 컨테이너라 캐시도 비어 있다).
+화면 API(`mart` 집계표)는 캐시를 비우지 않아도 된다. 서버가 `mart.data_version`을 1분마다 확인해, 바뀌면 다시 읽는다. 조회 캐시(`CACHE_TTL_MS`, 기본 1시간)에 남는 것은 미리 계산 JSON 읽기 결과뿐이다. **미리 계산 JSON(Python 배치 결과)은 이미지에 들어 있으므로** `data/precomputed`에 커밋한 뒤 `main`에 머지해 자동 배포(또는 `Run workflow`)로 반영한다(새 컨테이너라 캐시도 비어 있다).
+
+캐시를 직접 비워야 할 때는 **VM 안에서** `localhost:3000`으로 부른다. 공개 주소의 `/admin/...`은 nginx가 막는다(3절, 403).
 
 ```bash
 read -rs REVALIDATE_TOKEN   # 토큰을 붙여 넣고 Enter
@@ -230,7 +266,7 @@ unset REVALIDATE_TOKEN
 ssh -i <SSH 키> ubuntu@<백엔드 Tailscale IP> 'bash /opt/backend/compose/deploy-remote.sh --rollback'
 ```
 
-- 특정 커밋으로 되돌리려면 VM에서 `cd /opt/backend/compose && bash deploy-remote.sh ghcr.io/<owner>/5dots-backend:<커밋 SHA>`를 실행한다(`Run workflow`는 고른 브랜치의 최신 커밋을 배포하므로 옛 커밋에는 이 방법을 쓴다)
+- 특정 커밋으로 되돌리려면 VM에서 `cd /opt/backend/compose && bash deploy-remote.sh ghcr.io/<owner>/5dots-backend:<커밋 SHA 40자>`를 실행한다(`Run workflow`는 고른 브랜치의 최신 커밋을 배포하므로 옛 커밋에는 이 방법을 쓴다)
 
 ### 스크립트 없이 할 때
 
