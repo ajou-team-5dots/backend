@@ -129,10 +129,10 @@ VM에서 직접 특정 커밋 이미지를 배포하려면 `/opt/backend/compose
 
 ```bash
 cd /opt/backend/compose
-bash deploy-remote.sh ghcr.io/<owner>/5dots-backend:<커밋 SHA 40자>
+bash deploy-remote.sh ghcr.io/ajou-team-5dots/5dots-backend:<커밋 SHA 40자>
 ```
 
-- 이미지 인자는 `ghcr.io/<owner>/5dots-backend:<커밋 SHA 40자>` 형식만 받는다(`latest`, 짧은 SHA, 다른 저장소는 거부)
+- 이미지 인자는 `ghcr.io/ajou-team-5dots/5dots-backend:<커밋 SHA 40자>`만 받는다. owner는 스크립트 안 상수(`IMAGE_REPO`·`IMAGE_RE`)로 고정돼 있어 `latest`, 짧은 SHA, 다른 owner나 저장소의 이미지는 거부한다. 저장소를 다른 owner로 옮기면 이 두 줄도 바꾼다
 
 ### VM 폴더 구조
 
@@ -266,7 +266,7 @@ unset REVALIDATE_TOKEN
 ssh -i <SSH 키> ubuntu@<백엔드 Tailscale IP> 'bash /opt/backend/compose/deploy-remote.sh --rollback'
 ```
 
-- 특정 커밋으로 되돌리려면 VM에서 `cd /opt/backend/compose && bash deploy-remote.sh ghcr.io/<owner>/5dots-backend:<커밋 SHA 40자>`를 실행한다(`Run workflow`는 고른 브랜치의 최신 커밋을 배포하므로 옛 커밋에는 이 방법을 쓴다)
+- 특정 커밋으로 되돌리려면 VM에서 `cd /opt/backend/compose && bash deploy-remote.sh ghcr.io/ajou-team-5dots/5dots-backend:<커밋 SHA 40자>`를 실행한다(`Run workflow`는 고른 브랜치의 최신 커밋을 배포하므로 옛 커밋에는 이 방법을 쓴다)
 
 ### 스크립트 없이 할 때
 

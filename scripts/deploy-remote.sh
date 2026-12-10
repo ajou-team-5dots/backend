@@ -20,9 +20,12 @@ DIR=/opt/backend/compose
 ENV_FILE=/opt/backend/.env
 LOG_DIR=/opt/backend/logs
 WAIT_SECONDS=120
-# ghcr.io/<owner>/5dots-backend:<full commit SHA>, the only images CI builds. Checked before the
-# value reaches compose/.env or docker, so nothing else can be started through this script.
-IMAGE_RE='^ghcr\.io/[a-z0-9]([a-z0-9-]*[a-z0-9])?/5dots-backend:[0-9a-f]{40}$'
+# The only image CI builds (deploy.yml IMAGE), tagged with the full commit SHA. The owner is fixed
+# here rather than taken from the argument, so no other account's image can be started through
+# this script. Checked before the value reaches compose/.env or docker. If the repo moves to
+# another owner, change both lines.
+IMAGE_REPO=ghcr.io/ajou-team-5dots/5dots-backend
+IMAGE_RE='^ghcr\.io/ajou-team-5dots/5dots-backend:[0-9a-f]{40}$'
 # A GitHub login (github.actor), optionally a bot account.
 USER_RE='^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\[bot\])?$'
 
@@ -59,15 +62,17 @@ current() { cat .deployed-image 2> /dev/null || true; }
 valid_image() { [[ "$1" =~ $IMAGE_RE ]]; }
 
 # Saves the last container logs to a file only the VM user can read and prints its path.
+# Never fatal: it runs right before a rollback, and under `set -e` a failed save (log folder not
+# writable, disk full) would otherwise end the script and skip that rollback.
 save_logs() {
   local file
   file="$LOG_DIR/deploy-$(date -u +%Y%m%dT%H%M%SZ).log"
-  (
-    umask 077
-    mkdir -p "$LOG_DIR"
-    docker compose logs --no-color --tail 100 backend > "$file" 2>&1 || true
-  )
-  log "컨테이너 로그를 VM에 저장함: $file"
+  if (umask 077 && mkdir -p "$LOG_DIR" &&
+    docker compose logs --no-color --tail 100 backend > "$file" 2>&1) 2> /dev/null; then
+    log "컨테이너 로그를 VM에 저장함: $file"
+  else
+    log "컨테이너 로그 저장 실패($LOG_DIR): VM에서 docker compose logs --tail 100 backend로 본다"
+  fi
 }
 
 if [ "${1:-}" = "--rollback" ]; then
@@ -91,9 +96,9 @@ if [ "${1:-}" = "--login" ]; then
   [[ "$registry_user" =~ $USER_RE ]] || fail "--login 사용자 이름 형식 오류"
   shift 2
 fi
-image="${1:?배포할 이미지 (예: ghcr.io/<owner>/5dots-backend:<커밋 SHA 40자>)}"
+image="${1:?배포할 이미지 (예: ${IMAGE_REPO}:<커밋 SHA 40자>)}"
 # The value itself is not echoed: it came from outside this script.
-valid_image "$image" || fail "이미지 형식 오류: ghcr.io/<owner>/5dots-backend:<커밋 SHA 40자>만 받음"
+valid_image "$image" || fail "이미지 형식 오류: ${IMAGE_REPO}:<커밋 SHA 40자>만 받음"
 
 if [ -n "$registry_user" ]; then
   # The token is read from stdin and passed on through a pipe only.
