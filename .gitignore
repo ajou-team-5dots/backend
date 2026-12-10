@@ -10,6 +10,10 @@
 # misc
 .DS_Store
 *.pem
+*.key
+
+# vercel cli link (project and org ids)
+.vercel
 
 # debug
 npm-debug.log*

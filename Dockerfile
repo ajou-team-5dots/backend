@@ -4,7 +4,10 @@
 # Env vars come from compose at run time (/opt/backend/.env); nothing secret is baked in.
 # Batch JSON (data/precomputed) is baked in: a new batch result means commit, rebuild, deploy.
 
-ARG NODE_IMAGE=node:26.13.0-bookworm-slim
+# Pinned by digest (the multi-arch index), so a rebuild gets exactly the image that was checked.
+# To take the base image's security fixes, update the digest on purpose:
+#   docker buildx imagetools inspect node:26.13.0-bookworm-slim   (the Digest line)
+ARG NODE_IMAGE=node:26.13.0-bookworm-slim@sha256:add5c17c14752c54d2f3d519ec46a3815684d41c33f198bcb09fb998f7dcbf68
 
 FROM ${NODE_IMAGE} AS base
 WORKDIR /app
