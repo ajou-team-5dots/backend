@@ -36,8 +36,19 @@ services:
     # The app only reads its files and talks over the network: no writable root filesystem, no
     # Linux capabilities, and no way to gain privileges (setuid) if something gets in.
     read_only: true
+    # Nothing in the app writes files; /tmp exists only for libraries that expect it. Small, and
+    # nothing in it can run (noexec) or gain privileges (nosuid).
     tmpfs:
-      - /tmp
+      - /tmp:size=64m,noexec,nosuid,nodev
+    # Caps for the VM (t4g.small: 2 GB RAM, no swap, shared with nginx, dockerd and the OS).
+    # 1 GB covers the daily snapshot twice over (the old one keeps answering while a new data
+    # version is read) plus Node's own overhead; above it the container is restarted instead of
+    # the VM's OOM killer picking a process. memswap_limit equal to mem_limit: no swap use.
+    # pids_limit: Node needs a few dozen threads, plus the healthcheck's node process; a runaway
+    # fork loop stops at 200 instead of filling the VM's process table.
+    mem_limit: 1g
+    memswap_limit: 1g
+    pids_limit: 200
     cap_drop:
       - ALL
     security_opt:

@@ -3,7 +3,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 
 import { AppModule } from '../src/app.module.js';
-import { configureApp } from '../src/app.setup.js';
+import { APP_OPTIONS, configureApp } from '../src/app.setup.js';
 import { API_KEY_HEADER } from '../src/security/api-key.guard.js';
 import { ClickHouseService } from '../src/clickhouse/clickhouse.service.js';
 import { DAILY_SOURCE } from '../src/daily/daily-source.js';
@@ -25,7 +25,7 @@ describe('health (e2e)', () => {
       .useValue(new FakeDailySource())
       .compile();
 
-    app = configureApp(moduleRef.createNestApplication<NestExpressApplication>());
+    app = configureApp(moduleRef.createNestApplication<NestExpressApplication>(APP_OPTIONS));
     await app.init();
     // /health answers 503 until the daily tables are read.
     await app.get(DailyStore).refresh();

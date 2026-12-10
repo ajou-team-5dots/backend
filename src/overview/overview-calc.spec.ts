@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { dailyRaw } from '../../test/fixtures/daily-raw.js';
+import { expectClose } from '../../test/fixtures/expect-close.js';
 import type { RawRow } from '../daily/daily-source.js';
 import { buildSnapshot, type DailySnapshot } from '../daily/daily-snapshot.js';
 import type { DailyStore } from '../daily/daily-store.service.js';
@@ -63,34 +64,6 @@ const isoPeriod = (p: unknown): unknown =>
       };
 const byId = (kinds: Record<string, unknown>): Record<string, unknown> =>
   Object.fromEntries(DUNGEONS.map(({ id, name }) => [id, kinds[name]]));
-
-/** Deep equality with numbers allowed to differ by one 1e-4 step. */
-const expectClose = (actual: unknown, expected: unknown, at = ''): void => {
-  if (typeof expected === 'number' && typeof actual === 'number') {
-    expect(Math.abs(actual - expected), at).toBeLessThanOrEqual(1e-4 + 1e-9);
-    return;
-  }
-  if (Array.isArray(expected) && Array.isArray(actual)) {
-    expect(actual.length, at).toBe(expected.length);
-    expected.forEach((e, i) => {
-      expectClose(actual[i], e, `${at}[${i}]`);
-    });
-    return;
-  }
-  if (
-    expected !== null &&
-    typeof expected === 'object' &&
-    actual !== null &&
-    typeof actual === 'object'
-  ) {
-    expect(Object.keys(actual).sort(), at).toEqual(Object.keys(expected).sort());
-    Object.entries(expected).forEach(([key, e]) => {
-      expectClose((actual as Record<string, unknown>)[key], e, `${at}.${key}`);
-    });
-    return;
-  }
-  expect(actual, at).toEqual(expected);
-};
 
 describe('메인 화면 계산 (기준 구현 period.py home과 대조)', () => {
   const s = snapshot();

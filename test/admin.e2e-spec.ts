@@ -3,7 +3,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 
 import { AppModule } from '../src/app.module.js';
-import { configureApp } from '../src/app.setup.js';
+import { APP_OPTIONS, configureApp } from '../src/app.setup.js';
 import { QueryCacheService } from '../src/cache/query-cache.service.js';
 import { ClickHouseService } from '../src/clickhouse/clickhouse.service.js';
 import { DAILY_SOURCE } from '../src/daily/daily-source.js';
@@ -28,7 +28,7 @@ describe('POST /admin/cache/clear (e2e)', () => {
       .overrideProvider(DAILY_SOURCE)
       .useValue(new FakeDailySource())
       .compile();
-    app = configureApp(moduleRef.createNestApplication<NestExpressApplication>());
+    app = configureApp(moduleRef.createNestApplication<NestExpressApplication>(APP_OPTIONS));
     await app.init();
     // /health answers 503 until the daily tables are read.
     await app.get(DailyStore).refresh();
@@ -67,6 +67,23 @@ describe('POST /admin/cache/clear (e2e)', () => {
     await request(app.getHttpServer())
       .post(CLEAR)
       .set(REVALIDATE_TOKEN_HEADER, TEST_REVALIDATE_TOKEN)
+      .expect(200)
+      .expect({ cleared: 2 });
+    expect(cache.size).toBe(0);
+  });
+
+  // APP_OPTIONS turns the body parsers off: a body is ignored, never parsed (no 400 on bad JSON,
+  // no 413 over the old 100 KB limit), and the route works the same without one.
+  it.each([
+    ['JSON', 'application/json', '{"cleared":999}'],
+    ['깨진 JSON', 'application/json', '{not json'],
+    ['100KB 넘는 form', 'application/x-www-form-urlencoded', `x=${'a'.repeat(200_000)}`],
+  ])('본문은 읽지 않는다(%s): 결과가 본문 없을 때와 같다', async (_label, type, body) => {
+    await request(app.getHttpServer())
+      .post(CLEAR)
+      .set(REVALIDATE_TOKEN_HEADER, TEST_REVALIDATE_TOKEN)
+      .set('Content-Type', type)
+      .send(body)
       .expect(200)
       .expect({ cleared: 2 });
     expect(cache.size).toBe(0);

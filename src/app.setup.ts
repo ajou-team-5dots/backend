@@ -1,4 +1,11 @@
+import type { NestApplicationOptions } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+
+/**
+ * Options for creating the app (main.ts and the e2e tests). No route reads a request body, so the
+ * JSON and urlencoded parsers are off: a body is never parsed, whatever its size or type.
+ */
+export const APP_OPTIONS: NestApplicationOptions = { bodyParser: false };
 
 /**
  * HTTP settings applied to every app instance: main.ts and the e2e tests both call this, so

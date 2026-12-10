@@ -1,11 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 
-import { MIN_MONSTER_ENC, MIN_PLACE_ENC } from '../common/criteria.js';
+import { MIN_MONSTER_ENC } from '../common/criteria.js';
 import { deepFreeze } from '../common/deep-freeze.js';
 import type { DailySnapshot } from '../daily/daily-snapshot.js';
 import { DailyStore } from '../daily/daily-store.service.js';
-import { DUNGEON_STAGES, DUNGEONS, placeToArea } from '../daily/places.js';
-import type { CatalogMonster, CatalogResponse, MonsterPlace } from '../types/screen-api.js';
+import { DUNGEON_STAGES, DUNGEONS, monsterPlaceList } from '../daily/places.js';
+import type { CatalogMonster, CatalogResponse } from '../types/screen-api.js';
 
 interface MonsterTotal {
   enc: number;
@@ -38,35 +38,6 @@ const monsterTotals = (snapshot: DailySnapshot): Map<string, MonsterTotal> => {
   return totals;
 };
 
-interface PlaceList {
-  places: MonsterPlace[];
-  /** Places with enough encounters that the API cannot name (e.g. '필드|3'), left out. */
-  dropped: number;
-}
-
-/** Places with MIN_PLACE_ENC or more encounters, most first. Shared with `/monsters/{id}`. */
-export const monsterPlaceList = (places: ReadonlyMap<string, number>): PlaceList => {
-  const out: MonsterPlace[] = [];
-  let dropped = 0;
-  // Array.prototype.sort is stable: equal counts keep their first-seen order.
-  [...places]
-    .filter(([, enc]) => enc >= MIN_PLACE_ENC)
-    .sort(([, a], [, b]) => b - a)
-    .forEach(([place]) => {
-      // A place the API cannot name is left out rather than sent in an undefined shape.
-      const area = placeToArea(place);
-      if (area === null) {
-        dropped += 1;
-      } else {
-        out.push(area);
-      }
-    });
-  return { places: out, dropped };
-};
-
-export const monsterPlaces = (places: ReadonlyMap<string, number>): MonsterPlace[] =>
-  monsterPlaceList(places).places;
-
 interface BuiltCatalog {
   catalog: CatalogResponse;
   /** Places left out of `monsters[].places` because the API cannot name them. */
@@ -92,7 +63,8 @@ const buildCatalogCounted = (snapshot: DailySnapshot): BuiltCatalog => {
         name: info?.name ?? id,
         role: info?.role ?? null,
         grade: info?.grade ?? null,
-        places,
+        // The same places as `/monsters/{monsterId}`, without the counts.
+        places: places.map(({ area, stage }) => ({ area, stage })),
       };
     });
 

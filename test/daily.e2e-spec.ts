@@ -4,7 +4,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 
 import { AppModule } from '../src/app.module.js';
-import { configureApp } from '../src/app.setup.js';
+import { APP_OPTIONS, configureApp } from '../src/app.setup.js';
 import { ClickHouseService } from '../src/clickhouse/clickhouse.service.js';
 import { DATA_NOT_READY_RETRY_AFTER_S } from '../src/daily/data-not-ready.exception.js';
 import { DAILY_SOURCE } from '../src/daily/daily-source.js';
@@ -29,7 +29,7 @@ describe('집계표 읽기 (e2e)', () => {
       .overrideProvider(DAILY_SOURCE)
       .useValue(source)
       .compile();
-    app = configureApp(moduleRef.createNestApplication<NestExpressApplication>());
+    app = configureApp(moduleRef.createNestApplication<NestExpressApplication>(APP_OPTIONS));
     await app.init();
     store = app.get(DailyStore);
     await store.refresh();

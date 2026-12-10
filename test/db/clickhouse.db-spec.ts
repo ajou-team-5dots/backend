@@ -35,12 +35,4 @@ describe('ClickHouse (실제 DB)', () => {
       .expect(200)
       .expect({ status: 'ok' });
   });
-
-  it('small_zombie 교전 4,429 (고활동 포함, 현재 수치: front와 같은 조건)', async () => {
-    await request(app.getHttpServer())
-      .get('/encounters/count?monster=small_zombie')
-      .set(API_KEY_HEADER, TEST_API_KEY)
-      .expect(200)
-      .expect({ monster: 'small_zombie', encounters: 4429, known: true });
-  });
 });

@@ -31,3 +31,6 @@ export const periodQuery = z.object({
   days: dayCountQuery,
   v: dataVersionQuery,
 });
+
+/** `scope`: the card's days, the view (default) or every day. */
+export const scopeQuery = z.enum(['period', 'all']).default('period');
