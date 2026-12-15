@@ -77,7 +77,12 @@ sudo apt-get install -y nginx certbot python3-certbot-nginx
 # 요청 수 제한(IP마다). 이 파일은 nginx.conf의 http 블록 안으로 include되므로 zone을 여기에 둔다.
 # - 화면 하나가 카드 요청을 5개 안팎 동시에 보낸다. Vercel 서버 함수들은 같은 출구 IP를 쓸 수 있어,
 #   사용자 여럿의 요청이 IP 하나로 모인다. 그래서 평소 초당 20개, 순간 40개까지 지연 없이 받는다
-# - 넘으면 429. 앱(Nest)에는 요청 제한을 두지 않는다(키 검사가 DB보다 먼저 막는다)
+# - 동시 처리 수(limit_conn)는 순간 허용량(burst 40 + 1)보다 크게 둔다. 작으면 limit_req가 받아 준
+#   순간 요청을 limit_conn이 먼저 거절한다. HTTP/2에서는 연결이 아니라 동시 요청 하나하나를 센다.
+#   60 = 순간 41개 + 그 사이 처리 중인 1초 몫(20개) 정도. 응답이 느려져 요청이 쌓일 때만 걸린다
+# - 값은 위 요청 모양에서 정한 가정이다(운영 측정값 아님). 아래 확인 방법으로 거절이 보이면 고친다
+# - 넘으면 둘 다 429(limit_conn 기본값 503을 바꾼다). 앱(Nest)에는 요청 제한을 두지 않는다
+#   (키 검사가 DB보다 먼저 막는다)
 limit_req_zone $binary_remote_addr zone=api:10m rate=20r/s;
 limit_conn_zone $binary_remote_addr zone=api_conn:10m;
 
@@ -101,7 +106,7 @@ server {
 
     location / {
         limit_req zone=api burst=40 nodelay;
-        limit_conn api_conn 20;
+        limit_conn api_conn 60;
         proxy_pass http://127.0.0.1:3000;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -118,8 +123,8 @@ sudo certbot --nginx -d <API 도메인>   # 80→443 리디렉션 선택
 - DNS A 레코드가 VM 공인 IP(Elastic IP)를 가리켜야 하고, 보안 그룹 80 포트가 열려 있어야 인증서 발급과 갱신이 된다
 - 갱신은 certbot 패키지의 `certbot.timer`가 자동으로 한다. 확인은 `systemctl list-timers certbot.timer`, 시험은 `sudo certbot renew --dry-run`
 - 확인: `curl -s https://<API 도메인>/health` → `{"status":"ok"}`, `curl -s -o /dev/null -w '%{http_code}\n' -X POST https://<API 도메인>/admin/cache/clear` → `403`, `curl -sI https://<API 도메인>/health`에 `Strict-Transport-Security`·`X-Content-Type-Options`가 있고 `Server`가 버전 없이 `nginx`
-- 이미 동작 중인 VM은 위 예시와 지금 설정을 비교해 빠진 줄을 더하고 `sudo nginx -t && sudo systemctl reload nginx`로 반영한다. certbot이 더한 `listen 443`·인증서 줄은 그대로 둔다
-- 요청 제한에 걸리는지는 `sudo grep -c 'limiting requests' /var/log/nginx/error.log`로 본다. 화면이 429를 받으면 `rate`·`burst`를 올린다
+- 이미 동작 중인 VM은 위 예시와 지금 설정을 비교해 빠진 줄을 더하고 값이 다른 줄(예: 예전 예시의 `limit_conn api_conn 20`)은 고친 뒤 `sudo nginx -t && sudo systemctl reload nginx`로 반영한다. certbot이 더한 `listen 443`·인증서 줄은 그대로 둔다
+- 요청 제한에 걸리는지는 `sudo grep -oE 'limiting (requests|connections)' /var/log/nginx/error.log | sort | uniq -c`로 본다. `limiting requests`는 `limit_req`(초당 요청 수), `limiting connections`는 `limit_conn`(동시 처리 수) 거절이다. 화면이 429를 받으면 많이 나온 쪽의 값(`rate`·`burst` 또는 `limit_conn`)을 올린다. 회전된 옛 로그(`error.log.1` 등)는 이 명령에 들어가지 않는다
 
 ## 4. 수동 배포
 
