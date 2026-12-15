@@ -171,7 +171,7 @@
 
 **`GET /overview/difficulty`**: 쿼리 `compareTo?`, `compareDays?`(위 「비교 기간」 규칙). 응답 `{ comparePeriod: { from, to, days } | null, compare, rows: [{ scope, cells: { death|kill|ttk|hp: { view, cmp, nView, nCmp, diff, low } } }] }` (`scope` = `all` + 4개 `dungeonId`). B의 날짜는 다른 카드처럼 `comparePeriod`로 준다. `compare`는 같은 값을 담은 옛 이름이며 지금 화면을 위해 남겨 두었다(deprecated, 새 코드는 `comparePeriod`를 쓴다). B가 비면 `comparePeriod`·`compare`가 `null`, 칸마다 `cmp`·`diff`는 `null`, `low: true`다.
 
-- `diff`는 **A − B 절대 차**다(`view − cmp`): `death`·`kill`·`hp`는 %p, `ttk`는 초. 한쪽이 `null`이면 `null`. 기준 구현은 상대 %(`(view − cmp) ÷ cmp × 100`)라서 대조 테스트에서 바꿔 비교한다(7장).
+- `diff`는 **A − B 절대 차**다(`view − cmp`): `death`는 교전 100번당 사망 횟수의 차이(%p), `kill`·`hp`는 %p, `ttk`는 초. 한쪽이 `null`이면 `null`. 기준 구현은 상대 %(`(view − cmp) ÷ cmp × 100`)라서 대조 테스트에서 바꿔 비교한다(7장).
 - 난이도 카드의 "평소" 판정 같은 표시 기준값은 API가 주지 않는다. 화면 쪽 규칙이다.
 
 **던전 카드** (`stage?` = `2`~`5`, 생략하면 전체 단계 = 기준 구현 `stage=0`):

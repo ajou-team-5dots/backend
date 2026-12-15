@@ -127,8 +127,9 @@ export interface DifficultyCell {
   nView: number;
   nCmp: number;
   /**
-   * view − cmp (A − B) in the metric's unit: %p for `death`·`kill`, seconds for `ttk`, %p of max
-   * HP for `hp`. null when either is missing.
+   * view − cmp (A − B) in the metric's unit: for `death` the difference in deaths per 100
+   * encounters (%p), %p for `kill`, seconds for `ttk`, %p of max HP for `hp`. null when either is
+   * missing.
    */
   diff: number | null;
   /** A sample below 30 on either side. */
