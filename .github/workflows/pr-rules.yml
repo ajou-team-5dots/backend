@@ -31,7 +31,7 @@ jobs:
               errors.push(`main에는 dev(릴리스) 또는 hotfix/* 브랜치만 PR할 수 있습니다. base를 dev로 바꾸세요. (현재 head: ${head})`);
             }
             if (base === 'dev' && !isBackMerge && !/^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)\/\d+-[a-z0-9-]+$/.test(head)) {
-              errors.push(`브랜치 이름 형식 오류: "${head}" -> 예: feat/12-encounter-summary`);
+              errors.push(`브랜치 이름 형식 오류: "${head}" -> 예: feat/12-monster-summary`);
             }
             if (isHotfix && !/^hotfix\/\d+-[a-z0-9-]+$/.test(head)) {
               errors.push(`hotfix 브랜치 이름 형식 오류: "${head}" -> 예: hotfix/21-health-crash`);
@@ -39,7 +39,7 @@ jobs:
 
             const titleRe = /^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9-]+\))?!?: .{1,72}$/;
             if (!titleRe.test(pr.title)) {
-              errors.push(`PR 제목 형식 오류: "${pr.title}" -> 예: feat(encounters): 교전 요약 API 추가`);
+              errors.push(`PR 제목 형식 오류: "${pr.title}" -> 예: feat(monsters): 교전 요약 API 추가`);
             }
 
             if (!isRelease && !isBackMerge) {

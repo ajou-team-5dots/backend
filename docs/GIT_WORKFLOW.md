@@ -18,7 +18,7 @@ docs/3-xxx  ─┘                                              ▲
 
 ### 작업 (일상)
 
-1. `dev`에서 브랜치 생성: `git switch dev && git pull && git switch -c feat/12-encounter-summary`
+1. `dev`에서 브랜치 생성: `git switch dev && git pull && git switch -c feat/12-monster-summary`
 2. PR은 `dev`로 (기본 브랜치라 자동 선택됨)
 3. 병합 방식: **Squash and merge** (PR 하나 = dev 커밋 하나), 병합 후 브랜치 삭제
 4. `dev`에 병합되면 `Closes #번호`로 연결된 이슈가 자동으로 닫힌다
@@ -65,14 +65,14 @@ docs/3-xxx  ─┘                                              ▲
 규칙:
 
 1. 제목은 한국어 가능, 72자 이내, 마침표 없음
-2. 제목은 "~한다" 대신 명사형/동사 원형으로 짧게: `feat(encounters): 몬스터별 교전 요약 API 추가`
-3. scope는 선택. 쓰면 기능 모듈명 (`health`, `encounters`, `config`, `deps`)
+2. 제목은 "~한다" 대신 명사형/동사 원형으로 짧게: `feat(monsters): 몬스터별 교전 요약 API 추가`
+3. scope는 선택. 쓰면 기능 모듈명 (`health`, `monsters`, `config`, `deps`)
 4. 하나의 커밋에는 하나의 변경 이유만
 
 좋은 예:
 
 ```
-feat(encounters): 몬스터별 교전 요약 API 추가
+feat(monsters): 몬스터별 교전 요약 API 추가
 fix(deaths): 운영자 계정이 사망 수에 포함되는 문제 수정
 docs: 커밋 메시지 규칙 정리
 build(deps): @nestjs/config 추가

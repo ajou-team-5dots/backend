@@ -39,7 +39,7 @@ package.json 스크립트는 Windows와 Mac에서 모두 돌아야 한다. `rm -
 2. 작은따옴표, 세미콜론, trailing comma, 2칸 들여쓰기, 100자
 3. `const` 우선, `var` 금지, `===` 사용, 콜백은 화살표 함수
 4. named export만 사용. 파일 하나에 클래스 하나
-5. 파일명 kebab-case + Nest 접미사(`encounters.controller.ts`, `encounters.service.ts`, `create-x.dto.ts`), 클래스 PascalCase, 상수 UPPER_SNAKE_CASE
+5. 파일명 kebab-case + Nest 접미사(`monsters.controller.ts`, `monsters.service.ts`, `create-x.dto.ts`), 클래스 PascalCase, 상수 UPPER_SNAKE_CASE
 6. **`any` 금지** (`unknown` + 좁히기), **객체 타입은 `interface`**, `type`은 유니온/유틸리티에만. `@ts-ignore` 금지
 7. `process.env`는 `src/config/`에서만 읽는다(lint 에러). 나머지는 `ConfigService`로 받는다. 새 키는 `src/config/env.schema.ts`, `.env.example`, `docs/ENV.md`에 함께 추가한다
 

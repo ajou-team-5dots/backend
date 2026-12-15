@@ -72,22 +72,22 @@ test/db/               # 실제 DB 테스트 (*.db-spec.ts). pnpm test:db로만,
 
 ## 5. 네이밍
 
-| 대상            | 규칙                         | 예시                                      |
-| --------------- | ---------------------------- | ----------------------------------------- |
-| 파일            | kebab-case + Nest 접미사     | `encounters.service.ts`, `query-x.dto.ts` |
-| 클래스          | PascalCase + 역할 접미사     | `EncountersService`, `QueryXDto`          |
-| 함수/변수       | camelCase                    | `getEncounterSummary`                     |
-| 상수            | UPPER_SNAKE_CASE             | `DEFAULT_PORT`                            |
-| 타입/인터페이스 | PascalCase, `I` 접두사 금지  | `EncounterSummary`                        |
-| 단위 테스트     | 대상 파일 옆 `*.spec.ts`     | `health.controller.spec.ts`               |
-| e2e 테스트      | `test/` 안 `*.e2e-spec.ts`   | `test/health.e2e-spec.ts`                 |
-| 실제 DB 테스트  | `test/db/` 안 `*.db-spec.ts` | `test/db/clickhouse.db-spec.ts`           |
+| 대상            | 규칙                         | 예시                                    |
+| --------------- | ---------------------------- | --------------------------------------- |
+| 파일            | kebab-case + Nest 접미사     | `monsters.service.ts`, `query-x.dto.ts` |
+| 클래스          | PascalCase + 역할 접미사     | `MonstersService`, `QueryXDto`          |
+| 함수/변수       | camelCase                    | `getEncounterSummary`                   |
+| 상수            | UPPER_SNAKE_CASE             | `DEFAULT_PORT`                          |
+| 타입/인터페이스 | PascalCase, `I` 접두사 금지  | `EncounterSummary`                      |
+| 단위 테스트     | 대상 파일 옆 `*.spec.ts`     | `health.controller.spec.ts`             |
+| e2e 테스트      | `test/` 안 `*.e2e-spec.ts`   | `test/health.e2e-spec.ts`               |
+| 실제 DB 테스트  | `test/db/` 안 `*.db-spec.ts` | `test/db/clickhouse.db-spec.ts`         |
 
 ## 6. NestJS
 
 - 기능마다 모듈을 만들고 `AppModule.imports`에 추가한다
 - controller는 HTTP 입출력만: 입력 받기 → service 호출 → 응답. 계산과 쿼리는 service에
-- 의존성은 생성자 주입: `constructor(private readonly encountersService: EncountersService) {}`
+- 의존성은 생성자 주입: `constructor(private readonly monstersService: MonstersService) {}`
 - ESM이라 상대 import에 `.js`를 붙인다: `import { HealthModule } from './health/health.module.js';`
 - **TS 파일을 `node file.ts`로 직접 실행하지 않는다.** Node 26의 기본 TS 실행은 타입만 지우는 방식이라 enum, 생성자 매개변수 속성, namespace가 동작하지 않는다. 실행은 `nest build` 결과(`dist/`)로, 테스트는 Vitest로 한다
 
