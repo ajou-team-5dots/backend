@@ -23,7 +23,6 @@ import {
   buildMonsterInfo,
   buildMonsterOutcomes,
   buildMonsterReadiness,
-  comparisonPlaceOf,
   type MonsterCardArgs,
 } from './monster-calc.js';
 
@@ -71,13 +70,10 @@ export class MonstersService {
     const snapshot = this.daily.current();
     const { args } = this.card(snapshot, monsterId, query);
     const { peers, compareArea, compareStage } = query;
-    let comparePlace = null;
-    if (peers === 'area') {
-      comparePlace =
-        compareArea !== undefined && compareStage !== undefined
-          ? { area: compareArea, stage: compareStage }
-          : comparisonPlaceOf(snapshot, args);
-    }
+    const comparePlace =
+      compareArea !== undefined && compareStage !== undefined
+        ? { area: compareArea, stage: compareStage }
+        : undefined;
     return buildMonsterComparison(snapshot, { ...args, peers, comparePlace });
   }
 

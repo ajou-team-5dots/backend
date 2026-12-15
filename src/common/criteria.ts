@@ -68,6 +68,7 @@ export const MIN_PLACE_ENC = 20;
 export const MIN_SAMPLE_N = 30;
 /**
  * Monster readiness bands: below this many distinct players the count is not shown (`null`) and
- * the band is `low` (SCREEN_API_GUIDE.md 5장 `readiness`; period.py shows every count).
+ * the band is `low` (SCREEN_API_GUIDE.md 5장 `readiness`; period.py shows every count). A sample
+ * marker, not masking: the band's other values are still sent.
  */
 export const MIN_BAND_PLAYERS = 5;
