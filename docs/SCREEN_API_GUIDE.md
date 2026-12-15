@@ -344,6 +344,7 @@ GET /monsters/small_zombie/readiness?to=2026-11-16&days=7&area=forest&stage=3&by
 | `readiness.bands[].players`      | 5명 미만이면 `null`, `low: true`. 교전 0인 칸도 `null`                                                 | 사람 수를 그대로(빈 칸은 0)                                                           |
 | 던전 단계별 막대 `n`·`low`       | 막대마다 그 벡터의 합이 `n`, `low = n < 30`. `runType`은 `c` 4칸 합(= 런 수)을 `n`으로 더한다          | `bar`의 `n`은 벡터 합. `runType`에는 `n`이 없음                                       |
 | `overview.trend.events`          | 가로축 안 패치를 넣는다                                                                                | 화면 코드가 패치 전체를 직접 씀                                                       |
+| 던전 `trend`·몬스터 `daily` 패치 | `events`는 `mart.meta_patches`에서 가로축 안 패치(지금은 `EVENTS`와 같은 4개, ISO 날짜로 비교)         | `EVENTS` 상수에서 가로축 안 패치(`'MM/DD'` 문자열로 비교)                             |
 | `overview.progress`              | 숫자 배열 `kill`·`mine`만 준다(칸 이름은 화면이 가진다, 위 「배열 칸 순서」)                           | `killLabels`·`mineLabels`도 줌                                                        |
 | `/catalog`의 `monsters[].places` | API 모양으로 바꿀 수 없는 장소(예: 필드 3단계 `'필드\|3'`)는 목록에서 뺀다(서버 로그에 뺀 개수만 남김) | 장소 키를 그대로 씀                                                                   |
 | `/catalog`의 `patches`           | 데이터 날짜 범위 안의 패치만                                                                           | `EVENTS` 전체                                                                         |
