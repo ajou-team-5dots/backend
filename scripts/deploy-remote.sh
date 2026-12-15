@@ -146,7 +146,9 @@ if ! start "$image"; then
   fail "새 이미지가 healthy가 되지 않아 직전 이미지로 되돌렸음"
 fi
 
-if [ -n "$before" ] && [ "$before" != "$image" ]; then
+# Empty $before (no .deployed-image) also clears an old .previous-image: it would not be the
+# image this deploy replaced.
+if [ "$before" != "$image" ]; then
   remember_previous "$before"
 fi
 printf '%s\n' "$image" > .deployed-image

@@ -177,7 +177,7 @@ services:
    - `/health`는 서버가 ClickHouse의 `mart.daily_*` 9개와 `mart.meta_*` 6개를 메모리에 다 읽은 뒤에만 200이고, 그 전에는 `503`(`Retry-After: 10`)이다. 그래서 읽기가 120초 안에 끝나야 배포가 통과한다(읽는 시간은 `pnpm test:db`가 출력하는 `읽기 …ms`로 확인. 운영 VM 기준 시간은 `확인 필요`). 첫 읽기 전에는 실패해도 10초마다 다시 읽는다. 이미 읽은 데이터로 응답하는 중에 새 버전 읽기가 실패하면, 그 같은 버전은 10초·20초·40초…처럼 간격을 두 배씩 늘려(최대 30분) 다시 읽는다(`data_version` 확인은 1분마다 그대로, 새 버전이 나오면 바로 읽는다)
    - EC2에 `mart.meta_*` 뷰 6개와 `mart.data_version`의 `DEPENDS ON`이 없으면 읽기가 계속 실패해 healthy가 되지 않는다
 4. healthy가 되지 않으면 컨테이너 로그 마지막 100줄을 VM의 `/opt/backend/logs/deploy-<UTC 시각>.log`(권한 600)에 저장하고 **경로만** 출력한 뒤, **직전 이미지로 자동 되돌리고** 실패로 끝난다(첫 배포처럼 `.deployed-image`가 없으면 되돌리지 못하고 `되돌릴 직전 이미지 기록 없음`으로, 기록은 있지만 형식이 이미지 인자 규칙과 다르면 되돌리지 않고 `.deployed-image 형식이 이미지 규칙과 달라 되돌리지 않음`으로 실패만 한다). Actions 로그는 공개라서 컨테이너 로그(사설 주소, DB 오류 원문)를 거기에 찍지 않는다
-5. 성공하면 `.previous-image`·`.deployed-image`를 갱신하고(직전 기록의 형식이 이미지 인자 규칙과 다르면 `.previous-image`에 옮기지 않고 지운 뒤 로그로 알린다. 그동안 `--rollback`은 `기록 없음`으로 멈춘다), 지금·직전 이미지를 제외한 옛 이미지를 삭제한다
+5. 성공하면 `.previous-image`·`.deployed-image`를 갱신하고(직전 기록의 형식이 이미지 인자 규칙과 다르면 `.previous-image`에 옮기지 않고 지운 뒤 로그로 알린다. `.deployed-image` 없이 배포했을 때도 남아 있던 옛 `.previous-image`를 지운다. 그동안 `--rollback`은 `기록 없음`으로 멈춘다), 지금·직전 이미지를 제외한 옛 이미지를 삭제한다
 
 - compose 프로젝트 이름은 `5dots-backend`로 고정돼 있다
 - 컨테이너는 읽기 전용 파일 시스템(`/tmp`만 쓰기 가능: 64MB, 실행·setuid 불가), 모든 Linux capability 제거, `no-new-privileges`로 돈다
