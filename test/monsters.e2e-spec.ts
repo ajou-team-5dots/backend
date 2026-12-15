@@ -291,6 +291,21 @@ describe('GET /monsters/{monsterId}[/…] (e2e)', () => {
     await expectBadInput(`/monsters/small-zombie/outcomes?${PERIOD}`, 'monsterId', 'small-zombie');
   });
 
+  it('Object.prototype 이름(__proto__·constructor)도 없는 몬스터라 404', async () => {
+    await Promise.all(
+      ['__proto__', 'constructor'].flatMap((id) => [
+        get(`/monsters/${id}`).expect(404),
+        get(`/monsters/${id}/outcomes?${PERIOD}`).expect(404),
+      ]),
+    );
+    const { body } = await get('/monsters/__proto__').expect(404);
+    expect(body).toEqual({
+      statusCode: 404,
+      message: '없는 몬스터: monsterId',
+      error: 'Not Found',
+    });
+  });
+
   it('장소 쿼리: area·stage는 함께, 단계는 장소에 맞게', async () => {
     const base = `/monsters/small_zombie/outcomes?${PERIOD}`;
     await expectBadInput(`${base}&area=forest`, 'area, stage');

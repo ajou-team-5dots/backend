@@ -215,6 +215,19 @@ describe('GET /dungeons/{dungeonId}/… (e2e)', () => {
     await expectBadInput(`/dungeons/FOREST/players?${PERIOD}`, 'dungeonId', 'FOREST');
   });
 
+  it('Object.prototype 이름(__proto__·constructor)도 없는 던전이라 404', async () => {
+    await Promise.all(
+      ['__proto__', 'constructor'].map(async (id) => {
+        const { body } = await get(`/dungeons/${id}/trend?${PERIOD}`).expect(404);
+        expect(body).toEqual({
+          statusCode: 404,
+          message: '없는 던전: dungeonId',
+          error: 'Not Found',
+        });
+      }),
+    );
+  });
+
   it('형식이 틀린 입력은 400이고, 메시지에 받은 값이 없다', async () => {
     await expectBadInput('/dungeons/forest/flow?days=7', 'to');
     await expectBadInput('/dungeons/forest/flow?to=2026-11-03', 'days');
