@@ -1,0 +1,59 @@
+# Weekly update PRs for what is pinned by digest or commit SHA, so security fixes still reach us:
+# the Node base image (Dockerfile, the node-base stage) and the GitHub Actions in .github/workflows.
+# npm packages are not covered here (pnpm-lock.yaml is updated by hand).
+#
+# PRs go to dev, like every other PR. Their branch (dependabot/...) and body (no "Closes #") fail
+# the required pr-rules check, so an admin merges them by bypassing it, after the checks listed in
+# docs/GIT_WORKFLOW.md 4장 "Dependabot PR" (check passes, digest/SHA match a real release, Node
+# version also in .nvmrc and engines).
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:00'
+      timezone: Asia/Seoul
+    # Title: "build(deps): bump node from ... to ..."
+    commit-message:
+      prefix: build
+      include: scope
+    labels:
+      - task
+    ignore:
+      # Node 27 is a new major line (package.json engines is <27); move to it on purpose.
+      # A minor or patch bump still needs .nvmrc and package.json engines changed in the same PR.
+      - dependency-name: node
+        update-types:
+          - version-update:semver-major
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:00'
+      timezone: Asia/Seoul
+    # Title: "ci(deps): bump the <group> group ...". The SHA pins and their "# vX.Y.Z" comments are
+    # updated together. Two groups, so the actions that handle deploy secrets get their own PR and
+    # review: docker/* run in deploy.yml's build job with the GHCR push login (docker/login-action
+    # takes GITHUB_TOKEN with packages: write), tailscale/* takes the Tailscale OAuth secrets.
+    commit-message:
+      prefix: ci
+      include: scope
+    labels:
+      - task
+    groups:
+      deploy-secrets:
+        patterns:
+          - 'docker/*'
+          - 'tailscale/*'
+      actions:
+        patterns:
+          - '*'
+        exclude-patterns:
+          - 'docker/*'
+          - 'tailscale/*'

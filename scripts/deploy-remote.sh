@@ -40,9 +40,16 @@ cd "$DIR"
 exec 9> "$DIR/.deploy.lock"
 flock -n 9 || fail "다른 배포가 진행 중"
 [ -f "$ENV_FILE" ] || fail "$ENV_FILE 없음 (DEPLOY.md 2절)"
-# Secrets: only the user running compose may read them (DEPLOY.md 2절).
-env_mode=$(stat -c '%a' "$ENV_FILE")
-[ "$env_mode" = 600 ] || fail "$ENV_FILE 권한이 600이 아님(지금 $env_mode): chmod 600 $ENV_FILE"
+# Secrets: only the user running compose may read them (DEPLOY.md 2절). Any mode without group or
+# other bits passes (600, or the stricter 400). The owner must be this user: compose reads env_file
+# with the caller's rights, so a root-owned 600 file would pass here and fail later in compose.
+# The owner is compared by uid and never printed (Actions logs are public).
+read -r env_mode env_uid <<< "$(stat -c '%a %u' "$ENV_FILE")"
+[ "$env_uid" = "$(id -u)" ] ||
+  fail "$ENV_FILE 소유자가 배포를 실행하는 사용자가 아님: sudo chown \"\$USER\" $ENV_FILE"
+(((8#$env_mode & 8#077) == 0)) ||
+  fail "$ENV_FILE 에 그룹·기타 권한이 있음(지금 $env_mode): chmod 600 $ENV_FILE"
+[ -r "$ENV_FILE" ] || fail "$ENV_FILE 을 읽을 수 없음(지금 $env_mode): chmod 600 $ENV_FILE"
 [ -f compose.yaml ] || fail "compose.yaml 없음"
 # Every `docker compose` call below runs here without -f, so compose also merges a VM-only
 # compose.override.yaml when one exists (mounts, port tweaks). Deploys copy compose.yaml only and
@@ -60,6 +67,21 @@ start() {
 current() { cat .deployed-image 2> /dev/null || true; }
 
 valid_image() { [[ "$1" =~ $IMAGE_RE ]]; }
+
+# Records `$1` (the image that was running) as the one --rollback goes back to. A record that
+# fails IMAGE_RE (an older format, a hand edit) is not carried over: the stale .previous-image is
+# removed so --rollback reports "no record" instead of going back two deploys. Empty `$1` (no
+# .deployed-image) also leaves no record.
+remember_previous() {
+  if [ -z "$1" ]; then
+    rm -f .previous-image
+  elif valid_image "$1"; then
+    printf '%s\n' "$1" > .previous-image
+  else
+    rm -f .previous-image
+    log ".deployed-image 형식이 이미지 규칙과 달라 직전 이미지로 기록하지 않음(--rollback 불가)"
+  fi
+}
 
 # Saves the last container logs to a file only the VM user can read and prints its path.
 # Never fatal: it runs right before a rollback, and under `set -e` a failed save (log folder not
@@ -84,7 +106,7 @@ if [ "${1:-}" = "--rollback" ]; then
     save_logs
     fail "이전 이미지도 healthy가 되지 않음"
   fi
-  current > .previous-image
+  remember_previous "$(current)"
   printf '%s\n' "$previous" > .deployed-image
   log "되돌리기 완료"
   exit 0
@@ -115,16 +137,19 @@ before=$(current)
 log "새 이미지로 시작하고 healthy까지 기다림 (최대 ${WAIT_SECONDS}초)"
 if ! start "$image"; then
   save_logs
-  if [ -n "$before" ] && valid_image "$before"; then
-    log "직전 이미지로 되돌림: ${before##*:}"
-    start "$before" || fail "직전 이미지도 healthy가 되지 않음"
-    fail "새 이미지가 healthy가 되지 않아 직전 이미지로 되돌렸음"
-  fi
-  fail "새 이미지가 healthy가 되지 않음 (되돌릴 직전 이미지 기록 없음)"
+  [ -n "$before" ] || fail "새 이미지가 healthy가 되지 않음 (되돌릴 직전 이미지 기록 없음)"
+  # The record exists but is not an image this script accepts: say so rather than "no record".
+  valid_image "$before" ||
+    fail "새 이미지가 healthy가 되지 않음 (.deployed-image 형식이 이미지 규칙과 달라 되돌리지 않음)"
+  log "직전 이미지로 되돌림: ${before##*:}"
+  start "$before" || fail "직전 이미지도 healthy가 되지 않음"
+  fail "새 이미지가 healthy가 되지 않아 직전 이미지로 되돌렸음"
 fi
 
-if [ -n "$before" ] && [ "$before" != "$image" ]; then
-  printf '%s\n' "$before" > .previous-image
+# Empty $before (no .deployed-image) also clears an old .previous-image: it would not be the
+# image this deploy replaced.
+if [ "$before" != "$image" ]; then
+  remember_previous "$before"
 fi
 printf '%s\n' "$image" > .deployed-image
 
