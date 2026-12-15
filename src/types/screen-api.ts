@@ -126,7 +126,10 @@ export interface DifficultyCell {
   /** Sample sizes (encounters; solo kills for ttk; HP samples for hp). */
   nView: number;
   nCmp: number;
-  /** (view − cmp) ÷ cmp × 100, null when either is missing or cmp is 0. */
+  /**
+   * view − cmp (A − B) in the metric's unit: %p for `death`·`kill`, seconds for `ttk`, %p of max
+   * HP for `hp`. null when either is missing.
+   */
   diff: number | null;
   /** A sample below 30 on either side. */
   low: boolean;
@@ -142,7 +145,7 @@ export interface DifficultyRow {
 export interface DifficultyResponse {
   dataVersion: string;
   period: Period;
-  /** null when the compare period is empty (nothing before the view). */
+  /** The compare period B; null when it is empty (the default B is not all in the data). */
   compare: Period | null;
   rows: DifficultyRow[];
 }
@@ -151,16 +154,20 @@ export interface DifficultyResponse {
 export type Scope = 'period' | 'all';
 
 /**
- * GET /dungeons/{dungeonId}/trend. The axis is the view, extended back to 7 days when shorter
- * (cut at the first day). `period` is the view itself.
+ * The compare period B on the dungeon and monster cards (SCREEN_API_GUIDE.md 5장 「비교 기간」).
+ * `compare` holds the card's core values over B, in the same shape as the view's; both fields are
+ * null when B is empty or the card uses `scope=all`.
  */
-export interface DungeonTrendResponse {
-  dataVersion: string;
-  period: Period;
-  /** The axis, YYYY-MM-DD. */
+export interface Compared<T> {
+  /** B's dates. */
+  comparePeriod: Period | null;
+  compare: T | null;
+}
+
+/** Daily counts of one dungeon (or one of its stages); one slot per day of `days`. */
+export interface DungeonTrendSeries {
+  /** YYYY-MM-DD */
   days: string[];
-  /** First day of the view (the axis may start earlier). */
-  viewFrom: string;
   enc: number[];
   /** Runs (dungeon entries). */
   runs: number[];
@@ -170,6 +177,18 @@ export interface DungeonTrendResponse {
   deathN: [number, number][];
   /** Patches inside `days`, oldest first. */
   events: PatchEvent[];
+}
+
+/**
+ * GET /dungeons/{dungeonId}/trend. The axis `days` is the view, extended back to 7 days when shorter
+ * (cut at the first day). `period` is the view itself. `compare` covers B's own days only (not
+ * extended): Day N of B is `compare.days[N - 1]`, Day N of the view is the N-th day from `viewFrom`.
+ */
+export interface DungeonTrendResponse extends DungeonTrendSeries, Compared<DungeonTrendSeries> {
+  dataVersion: string;
+  period: Period;
+  /** First day of the view (the axis may start earlier). */
+  viewFrom: string;
 }
 
 /** One stage's bar: shares of a bucket vector. `stage` 0 = every stage. */
@@ -185,15 +204,19 @@ export interface StageBar {
   low: boolean;
 }
 
-/** GET /dungeons/{dungeonId}/players: rows for every stage (0) and stages 2~5. */
-export interface DungeonPlayersResponse {
-  dataVersion: string;
-  period: Period;
-  scope: Scope;
+export interface DungeonPlayersCompare {
   /** Levels: 1–49 · 50–79 · 80–99 · 100 · 101+. */
   level: StageBar[];
   /** Armor: none · some · all six slots. */
   armor: StageBar[];
+}
+
+/** GET /dungeons/{dungeonId}/players: rows for every stage (0) and stages 2~5. */
+export interface DungeonPlayersResponse
+  extends DungeonPlayersCompare, Compared<DungeonPlayersCompare> {
+  dataVersion: string;
+  period: Period;
+  scope: Scope;
 }
 
 export interface StageRunType {
@@ -224,11 +247,7 @@ export interface DungeonSankey {
   foughtShare: number | null;
 }
 
-/** GET /dungeons/{dungeonId}/flow. Stage rows: every stage (0) and stages 2~5. */
-export interface DungeonFlowResponse {
-  dataVersion: string;
-  period: Period;
-  scope: Scope;
+export interface DungeonFlowCompare {
   runType: StageRunType[];
   /** Encounters per run: 1–5 · 6–20 · 21–50 · 51+. */
   encPerRun: StageBar[];
@@ -238,6 +257,13 @@ export interface DungeonFlowResponse {
   toFirst: StageBar[];
   /** Time to the next fight: 10–30 s · 30 s–1 min · 1–3 min · >3 min · none. */
   toNext: StageBar[];
+}
+
+/** GET /dungeons/{dungeonId}/flow. Stage rows: every stage (0) and stages 2~5. */
+export interface DungeonFlowResponse extends DungeonFlowCompare, Compared<DungeonFlowCompare> {
+  dataVersion: string;
+  period: Period;
+  scope: Scope;
 }
 
 export interface StageDeathRuns {
@@ -259,22 +285,22 @@ export interface DeathMap {
   outer: number[];
 }
 
-/** GET /dungeons/{dungeonId}/deaths */
-export interface DungeonDeathsResponse {
-  dataVersion: string;
-  period: Period;
-  scope: Scope;
+export interface DungeonDeathsCompare {
   /** Every stage (0) and stages 2~5. */
   deathRuns: StageDeathRuns[];
   map: DeathMap;
 }
 
-export interface DungeonMonsterRow {
-  monster: string;
-  /** Korean name; the id when the monster has none. */
-  name: string;
-  role: string | null;
-  grade: string | null;
+/** GET /dungeons/{dungeonId}/deaths. B's map shows the view's `map.stage`. */
+export interface DungeonDeathsResponse
+  extends DungeonDeathsCompare, Compared<DungeonDeathsCompare> {
+  dataVersion: string;
+  period: Period;
+  scope: Scope;
+}
+
+/** One monster's values in a dungeon over a period. */
+export interface DungeonMonsterValues {
   encPerDay: number | null;
   /** Deaths per 100 encounters. */
   death100: number | null;
@@ -288,8 +314,26 @@ export interface DungeonMonsterRow {
   low: boolean;
 }
 
+export interface DungeonMonsterRow extends DungeonMonsterValues {
+  monster: string;
+  /** Korean name; the id when the monster has none. */
+  name: string;
+  role: string | null;
+  grade: string | null;
+}
+
+/** A view row's values over B; zeros and nulls (`low: true`) when it was not met in B. */
+export interface DungeonMonsterCompareRow extends DungeonMonsterValues {
+  monster: string;
+}
+
+export interface DungeonMonstersCompare {
+  /** One per row of the view, in the same order (matched by `monster`). */
+  rows: DungeonMonsterCompareRow[];
+}
+
 /** GET /dungeons/{dungeonId}/monsters: boss summons left out, most encounters first. */
-export interface DungeonMonstersResponse {
+export interface DungeonMonstersResponse extends Compared<DungeonMonstersCompare> {
   dataVersion: string;
   period: Period;
   scope: Scope;
@@ -394,10 +438,20 @@ export interface UnkilledEnd {
 }
 
 /**
+ * The outcomes card over B. `daily` covers B's own days only (not extended to 7, `viewFrom` = its
+ * first day): Day N of B is `daily.days[N - 1]`. There is no `summary`: the KPIs are the view's.
+ */
+export interface MonsterOutcomesCompare {
+  daily: MonsterDaily;
+  duration: MonsterDuration;
+  unkilledEnd: UnkilledEnd;
+}
+
+/**
  * GET /monsters/{monsterId}/outcomes. `summary` and `daily` always use the view, so `period` is
  * the view; `scope` applies to `duration` and `unkilledEnd` only.
  */
-export interface MonsterOutcomesResponse {
+export interface MonsterOutcomesResponse extends Compared<MonsterOutcomesCompare> {
   dataVersion: string;
   period: Period;
   scope: Scope;
@@ -490,14 +544,21 @@ export interface ReadinessOverall {
   dur: number | null;
 }
 
-/** GET /monsters/{monsterId}/readiness */
-export interface MonsterReadinessResponse {
+export interface MonsterReadinessCompare {
+  /** Every slot of `by`, in slot order. */
+  bands: ReadinessBand[];
+}
+
+/**
+ * GET /monsters/{monsterId}/readiness. B gives its bands only: the reference line is the view's
+ * `overall`.
+ */
+export interface MonsterReadinessResponse
+  extends MonsterReadinessCompare, Compared<MonsterReadinessCompare> {
   dataVersion: string;
   period: Period;
   scope: Scope;
   by: ReadinessBy;
-  /** Every slot of `by`, in slot order. */
-  bands: ReadinessBand[];
   overall: ReadinessOverall;
 }
 
@@ -536,8 +597,16 @@ export interface MonsterAbilityRow {
   bench: AbilityBench;
 }
 
+export interface MonsterAbilitiesCompare {
+  /**
+   * One per row of the view, in the same order (matched by `ability`), with B's own `bench`. An
+   * ability not used in B has `use: 0` and null rates.
+   */
+  rows: MonsterAbilityRow[];
+}
+
 /** GET /monsters/{monsterId}/abilities: largest damage share first, then most uses. */
-export interface MonsterAbilitiesResponse {
+export interface MonsterAbilitiesResponse extends Compared<MonsterAbilitiesCompare> {
   dataVersion: string;
   period: Period;
   scope: Scope;

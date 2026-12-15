@@ -24,8 +24,9 @@ CASES = [
     {'to': '2026-11-03', 'days': 7},  # view cut at the first day, compare period empty
     {'to': '2026-11-20', 'days': 20},  # every day, compare period empty
     {'to': '2026-11-15', 'days': 1},
-    {'to': '2026-11-10', 'days': 3, 'compareTo': '2026-11-20', 'compareDays': 5},
-    {'to': '2026-11-08', 'days': 2, 'compareTo': '2026-11-01', 'compareDays': 4},
+    # A chosen compare period: as long as the view, before it, all in the data (the API's rule).
+    {'to': '2026-11-20', 'days': 3, 'compareTo': '2026-11-09', 'compareDays': 3},
+    {'to': '2026-11-08', 'days': 2, 'compareTo': '2026-11-02', 'compareDays': 2},
 ]
 
 

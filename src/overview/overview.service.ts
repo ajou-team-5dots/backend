@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { DailyStore } from '../daily/daily-store.service.js';
-import { dayIndexOf, dayWindow, previousWindow } from '../daily/period.js';
+import { dayIndexOf, dayWindow, resolveCompare } from '../daily/period.js';
 import type { DifficultyResponse, OverviewResponse } from '../types/screen-api.js';
 
 import type { DifficultyQueryDto, OverviewQueryDto } from './dto/overview-query.dto.js';
@@ -19,16 +19,16 @@ export class OverviewService {
   }
 
   /**
-   * GET /overview/difficulty. Without `compareTo`·`compareDays` the compare period is the same
-   * length just before the view (period.py `prev_window`), which is empty at the first day.
+   * GET /overview/difficulty. The compare period follows the screen API's rule (resolveCompare):
+   * without `compareTo`·`compareDays` the same length just before the view, empty when that is not
+   * all in the data.
    */
-  difficulty({ to, days, compareTo, compareDays }: DifficultyQueryDto): DifficultyResponse {
+  difficulty({ to, days, ...compare }: DifficultyQueryDto): DifficultyResponse {
     const snapshot = this.daily.current();
     const end = dayIndexOf(snapshot, 'to', to);
-    const compare =
-      compareTo !== undefined && compareDays !== undefined
-        ? dayWindow(dayIndexOf(snapshot, 'compareTo', compareTo), compareDays)
-        : previousWindow(end, days);
-    return buildDifficulty(snapshot, { view: dayWindow(end, days), compare });
+    return buildDifficulty(snapshot, {
+      view: dayWindow(end, days),
+      compare: resolveCompare(snapshot, end, days, compare),
+    });
   }
 }

@@ -133,16 +133,43 @@ describe('GET /overview, /overview/difficulty (e2e)', () => {
     });
   });
 
-  it('GET /overview/difficulty: 비교 기간을 직접 고른다', async () => {
+  it('GET /overview/difficulty: 비교 기간을 직접 고른다, diff는 A − B', async () => {
     const body = (
       await get(
-        '/overview/difficulty?to=2026-11-03&days=2&compareTo=2026-11-01&compareDays=1',
+        '/overview/difficulty?to=2026-11-03&days=1&compareTo=2026-11-01&compareDays=1',
       ).expect(200)
     ).body as DifficultyResponse;
-    expect(body.period).toEqual({ from: '2026-11-02', to: '2026-11-03', days: 2 });
+    expect(body.period).toEqual({ from: '2026-11-03', to: '2026-11-03', days: 1 });
     expect(body.compare).toEqual({ from: '2026-11-01', to: '2026-11-01', days: 1 });
     // The fixture's daily_diff has one row, on 11/01: all of it is in the compare period.
-    expect(body.rows[0]?.cells.kill).toMatchObject({ view: null, cmp: 80, nCmp: 10 });
+    expect(body.rows[0]?.cells.kill).toMatchObject({ view: null, cmp: 80, nCmp: 10, diff: null });
+
+    // A = 11/02 (no row) against B = 11/01: only B has values, so there is no difference.
+    const swapped = (
+      await get('/overview/difficulty?to=2026-11-02&days=1&compareTo=2026-11-01&compareDays=1')
+    ).body as DifficultyResponse;
+    expect(swapped.rows[0]?.cells.death).toMatchObject({ view: null, cmp: 10, diff: null });
+  });
+
+  it('GET /overview/difficulty: 기본 B는 바로 앞 같은 일수, 잘리면 null', async () => {
+    const one = (await get('/overview/difficulty?to=2026-11-02&days=1').expect(200))
+      .body as DifficultyResponse;
+    expect(one.compare).toEqual({ from: '2026-11-01', to: '2026-11-01', days: 1 });
+    // A = 11/02~03 (2 days): B would be 11/01 alone (cut), so it is empty.
+    const cut = (await get('/overview/difficulty?to=2026-11-03&days=2').expect(200))
+      .body as DifficultyResponse;
+    expect(cut.compare).toBeNull();
+  });
+
+  it('GET /overview/difficulty: 규칙을 어긴 B는 400(두 필드 이름만)', async () => {
+    await Promise.all(
+      [
+        'to=2026-11-03&days=1&compareTo=2026-11-01&compareDays=2', // not as long as A
+        'to=2026-11-03&days=2&compareTo=2026-11-02&compareDays=2', // overlaps A, cut
+        'to=2026-11-03&days=1&compareTo=2026-11-03&compareDays=1', // A itself
+        'to=2026-11-01&days=1&compareTo=2026-11-03&compareDays=1', // after A
+      ].map((query) => expectBadInput(`/overview/difficulty?${query}`, 'compareTo, compareDays')),
+    );
   });
 
   it('모르는 쿼리와 v는 응답을 바꾸지 않는다', async () => {

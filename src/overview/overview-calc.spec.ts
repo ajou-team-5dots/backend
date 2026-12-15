@@ -8,6 +8,7 @@ import { buildSnapshot, type DailySnapshot } from '../daily/daily-snapshot.js';
 import type { DailyStore } from '../daily/daily-store.service.js';
 import { dayWindow } from '../daily/period.js';
 import { DUNGEONS } from '../daily/places.js';
+import { r4 } from '../daily/values.js';
 
 import { buildOverview } from './overview-calc.js';
 import { OverviewService } from './overview.service.js';
@@ -62,6 +63,22 @@ const isoPeriod = (p: unknown): unknown =>
         from: iso((p as { from: string }).from),
         to: iso((p as { to: string }).to),
       };
+/**
+ * The reference's `diff` is (view − cmp) ÷ cmp × 100; the API gives view − cmp in the metric's unit
+ * (SCREEN_API_GUIDE.md 7장 「기준 구현과 일부러 다르게 하는 곳」).
+ */
+interface RefCell {
+  view: number | null;
+  cmp: number | null;
+  diff: number | null;
+}
+const absoluteDiff = (cells: unknown): unknown =>
+  Object.fromEntries(
+    Object.entries(cells as Record<string, RefCell>).map(([metric, cell]) => [
+      metric,
+      { ...cell, diff: cell.view !== null && cell.cmp !== null ? r4(cell.view - cell.cmp) : null },
+    ]),
+  );
 const byId = (kinds: Record<string, unknown>): Record<string, unknown> =>
   Object.fromEntries(DUNGEONS.map(({ id, name }) => [id, kinds[name]]));
 
@@ -103,7 +120,7 @@ describe('메인 화면 계산 (기준 구현 period.py home과 대조)', () => 
           compare: isoPeriod(home.diff.cmp),
           rows: home.diff.rows.map(({ scope, cells }) => ({
             scope: DUNGEONS.find(({ name }) => name === scope)?.id ?? 'all',
-            cells,
+            cells: absoluteDiff(cells),
           })),
         },
         'difficulty',
