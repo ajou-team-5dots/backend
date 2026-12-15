@@ -190,7 +190,7 @@ services:
 `.github/workflows/deploy.yml`이 검증·이미지 빌드·GHCR push·VM pull을 순서대로 실행한다.
 
 - **실행 조건**: `main`에 push되거나 Actions 화면에서 직접 실행(`workflow_dispatch`, 브랜치 선택 가능)할 때만 돈다. `pull_request`에서는 돌지 않아 fork PR이 이미지를 push하거나 VM에 닿을 수 없다
-- **동시성·고정**: 동시 실행 그룹(`deploy-prod`)으로 한 번에 하나만 돌린다(진행 중인 배포를 취소하지 않고 다음 실행이 기다린다). 모든 GitHub Action은 커밋 SHA로 고정돼 있다
+- **동시성·고정**: 동시 실행 그룹(`deploy-prod`)으로 한 번에 하나만 돌린다(진행 중인 배포를 취소하지 않고 다음 실행이 기다린다). 모든 GitHub Action은 커밋 SHA로, Node 베이스 이미지는 digest로 고정돼 있고, 새 버전은 Dependabot이 매주 월요일 `dev`로 PR을 연다(`.github/dependabot.yml`)
 - **3단계 job**:
   1. **verify**: `pnpm check`와 `pnpm build`
   2. **build**: GitHub arm64 러너(`ubuntu-24.04-arm`)에서 이미지를 빌드해 `ghcr.io/<owner>/5dots-backend`에 `<커밋 SHA>`와 `latest` 태그로 push

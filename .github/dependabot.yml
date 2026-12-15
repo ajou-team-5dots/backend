@@ -1,0 +1,48 @@
+# Weekly update PRs for what is pinned by digest or commit SHA, so security fixes still reach us:
+# the Node base image (Dockerfile, the node-base stage) and the GitHub Actions in .github/workflows.
+# npm packages are not covered here (pnpm-lock.yaml is updated by hand).
+#
+# PRs go to dev, like every other PR (docs/GIT_WORKFLOW.md). Their branch (dependabot/...) and body
+# (no "Closes #") do not pass the pr-rules check, so a maintainer decides how each one is merged.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:00'
+      timezone: Asia/Seoul
+    # Title: "build(deps): bump node from ... to ..."
+    commit-message:
+      prefix: build
+      include: scope
+    labels:
+      - task
+    ignore:
+      # Node 27 is a new major line (package.json engines is <27); move to it on purpose.
+      # A minor or patch bump still needs .nvmrc and package.json engines changed in the same PR.
+      - dependency-name: node
+        update-types:
+          - version-update:semver-major
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:00'
+      timezone: Asia/Seoul
+    # Title: "ci(deps): bump the actions group ..." (one PR for all actions). The SHA pins and their
+    # "# vX.Y.Z" comments are updated together.
+    commit-message:
+      prefix: ci
+      include: scope
+    labels:
+      - task
+    groups:
+      actions:
+        patterns:
+          - '*'
