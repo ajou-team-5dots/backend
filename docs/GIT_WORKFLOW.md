@@ -109,3 +109,15 @@ Fix: Health.             # 대문자 type, 마침표
 - CI(`pnpm check`, `pnpm build`) 통과 필수
 - API 응답이 바뀌면 요청/응답 예시 첨부 (지갑 주소, 채팅 원문은 가린다)
 - 한 PR은 리뷰 가능한 크기로 (변경 400줄 이내 권장)
+
+### Dependabot PR
+
+`.github/dependabot.yml`이 매주 월요일 `dev`로 Node 베이스 이미지(`build(deps): ...`)와 GitHub Action(`ci(deps): ...`) 갱신 PR을 연다. 이 PR은 브랜치 이름(`dependabot/...`)과 본문(`Closes #` 없음)이 위 규칙과 달라 필수 검사 `pr-rules`가 **실패한다.** 그래서 Dependabot PR만 예외로, 저장소 관리자가 검사를 우회해(관리자 권한) **Squash and merge** 한다. 사람이 연 PR에는 이 우회를 쓰지 않는다.
+
+머지 전에 확인한다.
+
+1. `check`(lint, format, typecheck, test, test:e2e, build)가 통과했다. 우회하는 검사는 `pr-rules` 하나뿐이다
+2. 바뀐 값이 진짜 릴리스와 같다
+   - 베이스 이미지: 새 digest가 `docker buildx imagetools inspect node:<새 태그>`의 `Digest` 줄과 같다
+   - 액션: 새 SHA가 그 액션 저장소의 릴리스 태그(주석의 `# vX.Y.Z`) 커밋과 같고, 릴리스 노트에 깨지는 변경이 없다
+3. Node 버전이 바뀌면(예: `26.13.0` → `26.14.0`) 같은 PR에 `.nvmrc`와 `package.json`의 `engines`를 맞추는 커밋을 더한다. digest만 바뀌면 필요 없다

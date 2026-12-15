@@ -2,8 +2,10 @@
 # the Node base image (Dockerfile, the node-base stage) and the GitHub Actions in .github/workflows.
 # npm packages are not covered here (pnpm-lock.yaml is updated by hand).
 #
-# PRs go to dev, like every other PR (docs/GIT_WORKFLOW.md). Their branch (dependabot/...) and body
-# (no "Closes #") do not pass the pr-rules check, so a maintainer decides how each one is merged.
+# PRs go to dev, like every other PR. Their branch (dependabot/...) and body (no "Closes #") fail
+# the required pr-rules check, so an admin merges them by bypassing it, after the checks listed in
+# docs/GIT_WORKFLOW.md 4장 "Dependabot PR" (check passes, digest/SHA match a real release, Node
+# version also in .nvmrc and engines).
 version: 2
 updates:
   - package-ecosystem: docker
