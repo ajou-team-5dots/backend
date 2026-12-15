@@ -10,7 +10,7 @@
 # below start from it. To update by hand:
 #   docker buildx imagetools inspect node:26.13.0-bookworm-slim   (the Digest line)
 # A new Node version here also goes into .nvmrc and package.json engines.
-FROM node:26.13.0-bookworm-slim@sha256:add5c17c14752c54d2f3d519ec46a3815684d41c33f198bcb09fb998f7dcbf68 AS node-base
+FROM node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS node-base
 
 FROM node-base AS base
 WORKDIR /app
