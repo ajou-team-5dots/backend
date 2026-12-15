@@ -22,7 +22,9 @@ export const CODEX_COLUMNS = [
 
 /**
  * SELECT for one daily table. Columns are named one by one from DAILY_TABLE_SPECS (no SELECT *),
- * and nothing here comes from a request, so there is no value to bind.
+ * and nothing here comes from a request, so there is no value to bind. No ORDER BY: range-agg
+ * ranks the rows by (day, keys) itself, so `ordered` breaks ties the same way whatever order the
+ * rows come in.
  */
 export const dailyTableSql = (name: DailyTableName): string => {
   const spec = DAILY_TABLE_SPECS[name];

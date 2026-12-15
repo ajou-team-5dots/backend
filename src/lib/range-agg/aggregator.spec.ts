@@ -245,6 +245,16 @@ describe('RangeAggregator = 행 하나씩 더한 결과', () => {
     expect(check(agg, spec)).toEqual([]);
   });
 
+  it('ordered의 순서는 행이 들어온 순서와 관계없다(동점도 같은 순서)', () => {
+    const keysOf = (rows: Cell[][]): string[] =>
+      new RangeAggregator(DAYS, [{ ...table, rows }])
+        .agg({ table: 't', days: { lo: 0, hi: DAYS - 1 }, by: ['unit', 'zone'], ordered: true })
+        .map((g) => `${g.key('unit')}|${g.key('zone')}`);
+    const want = keysOf(table.rows);
+    expect(keysOf([...table.rows].reverse())).toEqual(want);
+    expect(keysOf([...table.rows].sort(() => rnd() - 0.5))).toEqual(want);
+  });
+
   it('빈 기간·없는 표는 그룹이 없다', () => {
     expect(agg.agg({ table: 't', days: undefined, by: [], sums })).toEqual([]);
     expect(agg.agg({ table: 'nope', days: { lo: 0, hi: 1 }, by: [], sums })).toEqual([]);
