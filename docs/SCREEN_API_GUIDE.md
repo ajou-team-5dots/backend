@@ -44,7 +44,7 @@
 - **옮기지 않는 부분(=`range-agg`가 대신함)**: `period.py`의 집계 도우미 `agg`·`one`·`add`·`zero`·`median`은 다시 만들지 않는다.
 
   - **`agg(t, dis, where, by)` / `one(t, dis, where)`** → `agg.agg({ table, days: { lo, hi }, where, by, sums, distinct })`. 더할 `n`·`v` 값은 `sums`에 모두 적는다(빠뜨리면 오류 없이 `0`·`[]`가 나온다). `one`은 `by: []`이고, 맞는 행이 없으면 묶음이 하나도 없으므로 `agg.agg(...)[0] ?? EMPTY_GROUP`으로 받는다.
-  - **날짜 순번 목록 `dis`** → `days: { lo: dis[0], hi: dis[dis.length - 1] }`. `window`·`padded7`·`prev_window`·`scope=all`이 만드는 날짜는 늘 연속 구간이다. `prev_window`가 빈 목록이면(조회 기간 앞에 날짜가 없음) `days: undefined`로 넘기고 `EMPTY_GROUP`을 쓴다.
+  - **날짜 순번 목록 `dis`** → `days: { lo: dis[0], hi: dis[dis.length - 1] }`. `window`·`padded7`·`prev_window`·`scope=all`이 만드는 날짜는 늘 연속 구간이다. 비교 기간은 `prev_window`를 그대로 옮기지 않고 5장 「비교 기간」 규칙(`resolveCompare`)을 따른다. 기본 B가 첫날 앞으로 잘리면(`prev_window`라면 잘린 목록) API는 빈 B로 보고 `days: undefined`를 넘겨 `EMPTY_GROUP`을 쓴다(7장).
   - **`where` 람다** → 조건 목록(모두 만족 = and). `==` → `eq`, `!=` → `ne`, `in` → `in`, `startswith` 제외 → `notPrefix`. 비교는 `===`라 키 값의 형을 표와 맞춘다(`stage`·`layer`·`band`는 숫자). 같은 등급 비교 대상(`grade_key`)은 `monInfo`로 몬스터 목록을 먼저 만들어 `in`으로 거른다. 단 이 몬스터의 등급이 `(None, None)`이면 `monInfo`에 없는 몬스터도 같은 등급이므로, 다른 등급 몬스터 목록을 `notIn`으로 뺀다.
   - **합 결과 `['enc']`, `['c']`, `len(v['pl'])`** → `group.n('enc')`, `group.v('c')`, `group.distinct('pl')`. `v`는 행이 없으면 `[]`이므로 `a['c'] or [0] * 4`는 `c.length ? c : [0, 0, 0, 0]`으로 옮긴다.
   - **`median(h, scale)`, 분포 건수 `sum(h.values())`** → `group.hist(...).median(scale)`, `group.hist(...).total()`. 두 분포를 합친 중앙값(`durK`+`durU`)은 `group.hist('durK', 'durU')`. 계산 방식(짝수면 가운데 두 값 평균, 비면 `null`)은 같다. **`range-agg`는 반올림하지 않으므로** `r4`로 소수 넷째 자리까지 반올림한다.
