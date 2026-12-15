@@ -1,6 +1,12 @@
 import { z } from 'zod';
 
-import { dataVersionQuery, periodQuery, scopeQuery } from '../../common/screen-query.js';
+import {
+  checkComparePair,
+  compareQuery,
+  dataVersionQuery,
+  periodQuery,
+  scopeQuery,
+} from '../../common/screen-query.js';
 
 /**
  * Input of GET /monsters/{monsterId}[/…] (SCREEN_API_GUIDE.md 5장 「몬스터 카드」·「입력 검증」).
@@ -69,8 +75,13 @@ const checkPlace = (
   }
 };
 
-/** GET …/outcomes and …/abilities. */
-export const monsterCardQuerySchema = monsterCardQuery.superRefine(checkPlace);
+/** GET …/outcomes and …/abilities: with the optional compare period B. */
+export const monsterCardQuerySchema = monsterCardQuery
+  .extend(compareQuery)
+  .superRefine((query, ctx) => {
+    checkPlace(query, ctx);
+    checkComparePair(query, ctx);
+  });
 
 export type MonsterCardQueryDto = z.infer<typeof monsterCardQuerySchema>;
 
@@ -95,11 +106,15 @@ export const monsterComparisonQuerySchema = monsterCardQuery
 
 export type MonsterComparisonQueryDto = z.infer<typeof monsterComparisonQuerySchema>;
 
-/** GET …/readiness: `by` (period.py `dim`: `wi`·`lb`·`at`). */
+/** GET …/readiness: `by` (period.py `dim`: `wi`·`lb`·`at`) and the optional compare period B. */
 export const monsterReadinessQuerySchema = monsterCardQuery
   .extend({
+    ...compareQuery,
     by: z.enum(['weapon', 'level', 'armor']).default('weapon'),
   })
-  .superRefine(checkPlace);
+  .superRefine((query, ctx) => {
+    checkPlace(query, ctx);
+    checkComparePair(query, ctx);
+  });
 
 export type MonsterReadinessQueryDto = z.infer<typeof monsterReadinessQuerySchema>;

@@ -108,11 +108,19 @@ describe('던전 상세 계산 (기준 구현 period.py dungeon과 대조)', () 
         const { days, viewFrom, events, ...series } = ref.recent;
         expect(result.dataVersion).toBe(s.dataVersion);
         expectClose(
-          { ...result, dataVersion: undefined, period: undefined },
+          {
+            ...result,
+            dataVersion: undefined,
+            period: undefined,
+            comparePeriod: undefined,
+            compare: undefined,
+          },
           {
             ...series,
             dataVersion: undefined,
             period: undefined,
+            comparePeriod: undefined,
+            compare: undefined,
             days: days.map(iso),
             viewFrom: iso(viewFrom),
             // The fixture's patches (2026-10-14, 2026-11-17), not the reference EVENTS.
@@ -247,5 +255,146 @@ describe('던전 상세 계산 (기준 구현 period.py dungeon과 대조)', () 
 
   it('없는 던전은 404', () => {
     expect(() => service.trend('castle', { to: '2026-11-20', days: 7 })).toThrow('없는 던전');
+  });
+});
+
+/**
+ * B (SCREEN_API_GUIDE.md 5장 「비교 기간」): each card's `compare` is what the card gives when it is
+ * asked for B's dates as the view. Every period case of the reference, with the default B and with
+ * a B chosen two days earlier.
+ */
+describe('던전 카드의 비교 기간 B = B 날짜로 부른 결과', () => {
+  const end = (to: string): number => s.dayIndex.get(to) ?? -1;
+  const periodCases = reference.cases.filter(({ query }) => (query.scope ?? 'period') === 'period');
+  const withB = periodCases.flatMap(({ query }) => {
+    const id = DUNGEONS.find(({ name }) => name === query.dungeon)?.id ?? '';
+    const base = { id, query, to: query.to, days: query.days, stage: query.stage };
+    // A B ending two days before the view, when it fits in the data.
+    const hi = end(query.to) - query.days - 2;
+    const chosen =
+      hi - query.days + 1 >= 0
+        ? [{ ...base, compareTo: reference.days[hi], compareDays: query.days, label: 'chosen' }]
+        : [];
+    return [{ ...base, compareTo: undefined, compareDays: undefined, label: 'default' }, ...chosen];
+  });
+
+  it('B가 있는 사례와 빈 사례가 모두 있다', () => {
+    const results = withB.map((c) => service.players(c.id, { ...c, scope: 'period' }));
+    expect(results.some((r) => r.compare !== null)).toBe(true);
+    expect(results.some((r) => r.compare === null && r.comparePeriod === null)).toBe(true);
+    expect(withB.some((c) => c.label === 'chosen')).toBe(true);
+  });
+
+  describe.each(withB)(
+    '$query.dungeon to=$to days=$days stage=$stage B=$label',
+    ({ id, stage, ...c }) => {
+      const q = { to: c.to, days: c.days, compareTo: c.compareTo, compareDays: c.compareDays };
+      const card = { ...q, scope: 'period' as const };
+      const b = service.players(id, card).comparePeriod;
+      // The same card asked for B as its view.
+      const asView = { to: b?.to ?? '', days: b?.days ?? 0, scope: 'period' as const };
+
+      it('trend: B 자기 날짜만(7일로 늘리지 않음), Day N 정렬', () => {
+        const result = service.trend(id, { ...q, stage });
+        expect(result.comparePeriod).toEqual(b);
+        if (!b || !result.compare) {
+          expect(result.compare).toBeNull();
+          return;
+        }
+        const other = service.trend(id, { to: b.to, days: b.days, stage });
+        const n = b.days;
+        expect(result.compare.days).toHaveLength(n);
+        expect(result.compare.days[0]).toBe(b.from);
+        expect(result.compare).toEqual({
+          days: other.days.slice(-n),
+          enc: other.enc.slice(-n),
+          runs: other.runs.slice(-n),
+          death: other.death.slice(-n),
+          deathN: other.deathN.slice(-n),
+          events: other.events.filter(({ date }) => date >= b.from),
+        });
+      });
+
+      it('players', () => {
+        const result = service.players(id, card);
+        if (!b) {
+          expect(result.compare).toBeNull();
+          return;
+        }
+        const { level, armor } = service.players(id, asView);
+        expect(result.compare).toEqual({ level, armor });
+      });
+
+      it('flow', () => {
+        const result = service.flow(id, { ...card, stage });
+        if (!b) {
+          expect(result.compare).toBeNull();
+          return;
+        }
+        const { runType, encPerRun, sankey, toFirst, toNext } = service.flow(id, {
+          ...asView,
+          stage,
+        });
+        expect(result.compare).toEqual({ runType, encPerRun, sankey, toFirst, toNext });
+      });
+
+      it('deaths: B 지도는 A가 고른 단계', () => {
+        const result = service.deaths(id, { ...card, stage });
+        if (!b) {
+          expect(result.compare).toBeNull();
+          return;
+        }
+        const { deathRuns, map } = service.deaths(id, {
+          ...asView,
+          stage,
+          mapStage: result.map.stage,
+        });
+        expect(result.compare).toEqual({ deathRuns, map });
+        expect(result.compare?.map.stage).toBe(result.map.stage);
+      });
+
+      it('monsters: A의 행마다 몬스터 id로 맞춘 B 값', () => {
+        const result = service.monsters(id, { ...card, stage });
+        if (!b) {
+          expect(result.compare).toBeNull();
+          return;
+        }
+        const other = new Map(
+          service
+            .monsters(id, { ...asView, stage })
+            .rows.map(({ name, role, grade, ...row }) => [row.monster, row]),
+        );
+        const none = { encPerDay: 0, death100: null, ttk: null, hp: null, level: null, low: true };
+        expect(result.compare?.rows).toEqual(
+          result.rows.map(({ monster }) => other.get(monster) ?? { monster, ...none }),
+        );
+      });
+    },
+  );
+
+  it('A 행의 몬스터가 B에 없으면 그 행은 0과 null(low)로 남는다', () => {
+    const cases = withB.map((c) => service.monsters(c.id, { ...c, scope: 'period' }));
+    const missing = cases.some(
+      (r) => r.compare?.rows.some((row) => row.encPerDay === 0 && row.low) ?? false,
+    );
+    expect(missing).toBe(true);
+  });
+
+  it('scope=all이면 B가 있어도 compare는 null', () => {
+    const result = service.players('forest', { to: '2026-11-20', days: 7, scope: 'all' });
+    expect(result.comparePeriod).toBeNull();
+    expect(result.compare).toBeNull();
+  });
+
+  it.each(['period', 'all'] as const)('규칙을 어긴 B는 scope=%s여도 400', (scope) => {
+    expect(() =>
+      service.flow('forest', {
+        to: '2026-11-20',
+        days: 7,
+        scope,
+        compareTo: '2026-11-15',
+        compareDays: 7,
+      }),
+    ).toThrow('잘못된 입력: compareTo, compareDays');
   });
 });

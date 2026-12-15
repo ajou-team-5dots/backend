@@ -1,18 +1,24 @@
 import { MIN_SAMPLE_N } from '../common/criteria.js';
 import type { DailySnapshot } from '../daily/daily-snapshot.js';
 import { DAY_INDEX_KEY } from '../daily/daily-tables.js';
-import { dayIndexes, dayWindow, periodOf } from '../daily/period.js';
+import { compareFields, dayIndexes, dayWindow, periodOf } from '../daily/period.js';
 import { DUNGEON_STAGES, DUNGEONS } from '../daily/places.js';
 import { lookup, median, pctVec, perDay, rate, sum, vectorOr } from '../daily/values.js';
 import { type Cond, type DayRange, EMPTY_GROUP, type Group } from '../lib/range-agg/index.js';
 import type {
+  DeathMap,
+  DungeonDeathsCompare,
   DungeonDeathsResponse,
+  DungeonFlowCompare,
   DungeonFlowResponse,
   DungeonId,
   DungeonMonsterRow,
+  DungeonMonsterValues,
   DungeonMonstersResponse,
+  DungeonPlayersCompare,
   DungeonPlayersResponse,
   DungeonTrendResponse,
+  DungeonTrendSeries,
   Scope,
   StageBar,
   StageRunType,
@@ -30,6 +36,8 @@ export interface DungeonTrendArgs {
   stage: number;
   /** The view; the axis extends it back to 7 days. */
   view: DayRange;
+  /** The compare period B (its own days, not extended); undefined = none. */
+  compare: DayRange | undefined;
 }
 
 export interface DungeonCardArgs {
@@ -37,6 +45,8 @@ export interface DungeonCardArgs {
   scope: Scope;
   /** The card's days: the view, or every day for `scope=all`. */
   days: DayRange;
+  /** The compare period B; undefined when it is empty or `scope=all`. */
+  compare: DayRange | undefined;
 }
 
 export interface DungeonStageArgs extends DungeonCardArgs {
@@ -100,13 +110,13 @@ const bar = (stage: number, v: readonly number[], nd: number): StageBar => {
   return { stage, pct: pctVec(v), nPerDay: perDay(n, nd), n, low: n < MIN_SAMPLE_N };
 };
 
-export const buildDungeonTrend = (
+/** Daily counts over `axis` (period.py `recent`). */
+const trendSeries = (
   snapshot: DailySnapshot,
-  { dungeon, stage, view }: DungeonTrendArgs,
-): DungeonTrendResponse => {
+  where: Cond[],
+  axis: DayRange,
+): DungeonTrendSeries => {
   const { aggregator, meta } = snapshot;
-  const where = dungeonWhere(kindOf(dungeon), stage);
-  const axis = dayWindow(view.hi, Math.max(view.hi - view.lo + 1, TREND_MIN_DAYS));
   const byDay = [DAY_INDEX_KEY];
   const enc = lookup(
     aggregator.agg({ table: 'encd', days: axis, where, by: byDay, sums: ['enc', 'deaths'] }),
@@ -121,10 +131,7 @@ export const buildDungeonTrend = (
   const from = days[0] ?? '';
   const to = days[days.length - 1] ?? '';
   return {
-    dataVersion: snapshot.dataVersion,
-    period: periodOf(meta.days, view),
     days,
-    viewFrom: meta.days[view.lo] ?? '',
     enc: dis.map((i) => enc(i).n('enc')),
     runs: dis.map((i) => runs(i).n('n')),
     death: dis.map((i) => rate(enc(i).n('deaths'), enc(i).n('enc'))),
@@ -135,35 +142,60 @@ export const buildDungeonTrend = (
   };
 };
 
-export const buildDungeonPlayers = (
+export const buildDungeonTrend = (
   snapshot: DailySnapshot,
-  { dungeon, scope, days }: DungeonCardArgs,
-): DungeonPlayersResponse => {
-  const nd = days.hi - days.lo + 1;
-  const { at, stages } = runByStage(snapshot, kindOf(dungeon), days, ['lb', 'ab']);
+  { dungeon, stage, view, compare }: DungeonTrendArgs,
+): DungeonTrendResponse => {
+  const { meta } = snapshot;
+  const where = dungeonWhere(kindOf(dungeon), stage);
+  const axis = dayWindow(view.hi, Math.max(view.hi - view.lo + 1, TREND_MIN_DAYS));
+  const { days, ...series } = trendSeries(snapshot, where, axis);
   return {
     dataVersion: snapshot.dataVersion,
-    period: periodOf(snapshot.meta.days, days),
-    scope,
+    period: periodOf(meta.days, view),
+    days,
+    viewFrom: meta.days[view.lo] ?? '',
+    ...series,
+    // B's own days only (Day 1 = its first day), so the screen lines it up with the view's days.
+    ...compareFields(meta.days, compare, (range) => trendSeries(snapshot, where, range)),
+  };
+};
+
+const playersOf = (
+  snapshot: DailySnapshot,
+  kind: string,
+  days: DayRange,
+): DungeonPlayersCompare => {
+  const nd = days.hi - days.lo + 1;
+  const { at, stages } = runByStage(snapshot, kind, days, ['lb', 'ab']);
+  return {
     level: stages.map((s) => bar(s, at(s).v('lb'), nd)),
     armor: stages.map((s) => bar(s, at(s).v('ab'), nd)),
   };
 };
 
-export const buildDungeonFlow = (
+export const buildDungeonPlayers = (
   snapshot: DailySnapshot,
-  { dungeon, scope, days, stage }: DungeonStageArgs,
-): DungeonFlowResponse => {
+  { dungeon, scope, days, compare }: DungeonCardArgs,
+): DungeonPlayersResponse => {
+  const kind = kindOf(dungeon);
+  return {
+    dataVersion: snapshot.dataVersion,
+    period: periodOf(snapshot.meta.days, days),
+    scope,
+    ...playersOf(snapshot, kind, days),
+    ...compareFields(snapshot.meta.days, compare, (range) => playersOf(snapshot, kind, range)),
+  };
+};
+
+const flowOf = (
+  snapshot: DailySnapshot,
+  kind: string,
+  days: DayRange,
+  stage: number,
+): DungeonFlowCompare => {
   const nd = days.hi - days.lo + 1;
-  const { at, stages } = runByStage(snapshot, kindOf(dungeon), days, [
-    'n',
-    'nf',
-    'c',
-    'eb',
-    'pm',
-    'tf',
-    'tg',
-  ]);
+  const { at, stages } = runByStage(snapshot, kind, days, ['n', 'nf', 'c', 'eb', 'pm', 'tf', 'tg']);
 
   const runType = stages.map((s): StageRunType => {
     const c = vectorOr(at(s).v('c'), RUN_TYPE_SLOTS);
@@ -189,9 +221,6 @@ export const buildDungeonFlow = (
   const entry = a.n('n');
 
   return {
-    dataVersion: snapshot.dataVersion,
-    period: periodOf(snapshot.meta.days, days),
-    scope,
     runType,
     encPerRun: stages.map((s) => bar(s, at(s).v('eb'), nd)),
     sankey: {
@@ -211,13 +240,33 @@ export const buildDungeonFlow = (
   };
 };
 
-export const buildDungeonDeaths = (
+export const buildDungeonFlow = (
   snapshot: DailySnapshot,
-  { dungeon, scope, days, stage, mapStage }: DungeonDeathsArgs,
-): DungeonDeathsResponse => {
+  { dungeon, scope, days, stage, compare }: DungeonStageArgs,
+): DungeonFlowResponse => {
   const kind = kindOf(dungeon);
-  const { at, stages } = runByStage(snapshot, kind, days, ['n', 'died']);
+  return {
+    dataVersion: snapshot.dataVersion,
+    period: periodOf(snapshot.meta.days, days),
+    scope,
+    ...flowOf(snapshot, kind, days, stage),
+    ...compareFields(snapshot.meta.days, compare, (range) => flowOf(snapshot, kind, range, stage)),
+  };
+};
 
+/**
+ * Deaths and the map over `days`. `shown` fixes the map's stage; undefined = pick it: the chosen
+ * stage, else the map stage asked for, else the stage with the most movement records (ties: the
+ * lowest stage, as period.py `max` over (moves, -stage)).
+ */
+const deathsOf = (
+  snapshot: DailySnapshot,
+  kind: string,
+  days: DayRange,
+  pick: { stage: number; mapStage: number | undefined },
+  shown?: number,
+): DungeonDeathsCompare => {
+  const { at, stages } = runByStage(snapshot, kind, days, ['n', 'died']);
   const cellsBy = ['stage', 'layer'];
   const cells = lookup(
     snapshot.aggregator.agg({
@@ -229,71 +278,106 @@ export const buildDungeonDeaths = (
     }),
     cellsBy,
   );
-  // One stage on the map: the chosen stage, else the map stage asked for, else the stage with the
-  // most movement records (ties: the lowest stage, as period.py `max` over (moves, -stage)).
-  const shown =
-    stage ||
-    mapStage ||
-    DUNGEON_STAGES.reduce((best, s) =>
-      sum(cells(s, 0).v('cells')) > sum(cells(best, 0).v('cells')) ? s : best,
-    );
-  const layers = POLAR_LAYERS.map((layer) => vectorOr(cells(shown, layer).v('cells'), POLAR_CELLS));
-
+  const stageShown =
+    shown ??
+    (pick.stage ||
+      pick.mapStage ||
+      DUNGEON_STAGES.reduce((best, s) =>
+        sum(cells(s, 0).v('cells')) > sum(cells(best, 0).v('cells')) ? s : best,
+      ));
+  const layers = POLAR_LAYERS.map((layer) =>
+    vectorOr(cells(stageShown, layer).v('cells'), POLAR_CELLS),
+  );
+  const map: DeathMap = {
+    stage: stageShown,
+    layers,
+    totals: layers.map((l) => sum(l)),
+    outer: layers.map((l) => sum(l.slice(OUTER_RING_FROM))),
+  };
   return {
-    dataVersion: snapshot.dataVersion,
-    period: periodOf(snapshot.meta.days, days),
-    scope,
     deathRuns: stages.map((s) => {
       const died = at(s).n('died');
       const n = at(s).n('n');
       return { stage: s, rate: rate(died, n), died, n };
     }),
-    map: {
-      stage: shown,
-      layers,
-      totals: layers.map((l) => sum(l)),
-      outer: layers.map((l) => sum(l.slice(OUTER_RING_FROM))),
-    },
+    map,
   };
 };
 
-export const buildDungeonMonsters = (
+export const buildDungeonDeaths = (
   snapshot: DailySnapshot,
-  { dungeon, scope, days, stage }: DungeonStageArgs,
-): DungeonMonstersResponse => {
-  const { meta } = snapshot;
-  const nd = days.hi - days.lo + 1;
+  { dungeon, scope, days, stage, mapStage, compare }: DungeonDeathsArgs,
+): DungeonDeathsResponse => {
   const kind = kindOf(dungeon);
-  // Places '<dungeon>|<stage>': every dungeon stage, or the chosen one.
-  const places = (stage ? [stage] : DUNGEON_STAGES).map((s) => `${kind}|${s}`);
-  const groups = snapshot.aggregator.agg({
+  const view = deathsOf(snapshot, kind, days, { stage, mapStage });
+  return {
+    dataVersion: snapshot.dataVersion,
+    period: periodOf(snapshot.meta.days, days),
+    scope,
+    ...view,
+    // B's map shows the view's stage, so the two maps compare the same place.
+    ...compareFields(snapshot.meta.days, compare, (range) =>
+      deathsOf(snapshot, kind, range, { stage, mapStage }, view.map.stage),
+    ),
+  };
+};
+
+/** One monster's values over `nd` days (a monster without encounters gives zeros and nulls). */
+const monsterValues = (g: Group, nd: number): DungeonMonsterValues & { enc: number } => {
+  const enc = g.n('enc');
+  return {
+    enc,
+    encPerDay: perDay(enc, nd),
+    death100: rate(g.n('deaths'), enc),
+    // Durations are stored in tenths of a second.
+    ttk: median(g.hist('ttk'), 10),
+    hp: rate(g.n('hpSum'), g.n('hpN')),
+    level: median(g.hist('lvl')),
+    low: enc < MIN_SAMPLE_N,
+  };
+};
+
+/** The `mon` table per monster at the dungeon's places '<dungeon>|<stage>' (every stage or one). */
+const monsterGroups = (
+  snapshot: DailySnapshot,
+  kind: string,
+  stage: number,
+  days: DayRange,
+): Group[] =>
+  snapshot.aggregator.agg({
     table: 'mon',
     days,
-    where: [{ col: 'place', op: 'in', values: places }],
+    where: [
+      {
+        col: 'place',
+        op: 'in',
+        values: (stage ? [stage] : DUNGEON_STAGES).map((s) => `${kind}|${s}`),
+      },
+    ],
     by: ['monster'],
     sums: ['enc', 'deaths', 'hpSum', 'hpN'],
     // The reference's order (first row met), so the stable sort below breaks ties the same way.
     ordered: true,
   });
-  const rows = groups
+
+export const buildDungeonMonsters = (
+  snapshot: DailySnapshot,
+  { dungeon, scope, days, stage, compare }: DungeonStageArgs,
+): DungeonMonstersResponse => {
+  const { meta } = snapshot;
+  const nd = days.hi - days.lo + 1;
+  const kind = kindOf(dungeon);
+  const rows = monsterGroups(snapshot, kind, stage, days)
     .map((g) => ({ g, id: String(g.key('monster')) }))
     .filter(({ id }) => meta.monsters.get(id)?.role !== SUMMON_ROLE)
     .map(({ g, id }): DungeonMonsterRow & { enc: number } => {
       const info = meta.monsters.get(id);
-      const enc = g.n('enc');
       return {
         monster: id,
         name: info?.name ?? id,
         role: info?.role ?? null,
         grade: info?.grade ?? null,
-        enc,
-        encPerDay: perDay(enc, nd),
-        death100: rate(g.n('deaths'), enc),
-        // Durations are stored in tenths of a second.
-        ttk: median(g.hist('ttk'), 10),
-        hp: rate(g.n('hpSum'), g.n('hpN')),
-        level: median(g.hist('lvl')),
-        low: enc < MIN_SAMPLE_N,
+        ...monsterValues(g, nd),
       };
     })
     // Array.prototype.sort is stable: equal counts keep the reference's order.
@@ -305,5 +389,16 @@ export const buildDungeonMonsters = (
     period: periodOf(meta.days, days),
     scope,
     rows,
+    // B per row of the view, matched by monster id: same order, same length.
+    ...compareFields(meta.days, compare, (range) => {
+      const b = lookup(monsterGroups(snapshot, kind, stage, range), ['monster']);
+      const nb = range.hi - range.lo + 1;
+      return {
+        rows: rows.map(({ monster }) => {
+          const { encPerDay, death100, ttk, hp, level, low } = monsterValues(b(monster), nb);
+          return { monster, encPerDay, death100, ttk, hp, level, low };
+        }),
+      };
+    }),
   };
 };

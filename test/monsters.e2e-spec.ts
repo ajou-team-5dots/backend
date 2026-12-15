@@ -148,6 +148,9 @@ describe('GET /monsters/{monsterId}[/…] (e2e)', () => {
         unkilled: { n: 5, share: 16.6667, median: 4, pct: [0, 0, 0, 0, 100, 0, 0, 0, 0] },
       },
       unkilledEnd: { n: [2, 1, 1, 0, 1, 0], pct: [40, 20, 20, 0, 20, 0] },
+      // A is cut at the first day: nothing before it, so no B.
+      comparePeriod: null,
+      compare: null,
     });
 
     // A day without encounters as the view: the summary is that day, scope=all covers the rest.
@@ -348,6 +351,86 @@ describe('GET /monsters/{monsterId}[/…] (e2e)', () => {
     // Unknown queries are dropped.
     const { body } = await get(`/monsters/small_zombie/readiness?${PERIOD}`).expect(200);
     await get(`/monsters/small_zombie/readiness?${PERIOD}&x=1&peers=area`).expect(200).expect(body);
+  });
+
+  it('비교 기간 B: outcomes·readiness·abilities에 B 값, KPI와 참조선은 A만', async () => {
+    // A = 11/03 (no encounters), B = 11/01 (all of them).
+    const chosen = 'to=2026-11-03&days=1&compareTo=2026-11-01&compareDays=1';
+    const outcomes = (await get(`/monsters/small_zombie/outcomes?${chosen}`).expect(200))
+      .body as MonsterOutcomesResponse;
+    expect(outcomes.summary.enc).toBe(0);
+    expect(outcomes.comparePeriod).toEqual({ from: '2026-11-01', to: '2026-11-01', days: 1 });
+    expect(outcomes.compare).toEqual({
+      daily: {
+        days: ['2026-11-01'],
+        viewFrom: '2026-11-01',
+        day: [{ enc: 30, deaths: 2, kills: 25, death: 6.6667 }],
+        events: [],
+      },
+      duration: {
+        killed: { n: 25, share: 83.3333, median: 2, pct: [0, 0, 20, 40, 40, 0, 0, 0, 0] },
+        unkilled: { n: 5, share: 16.6667, median: 4, pct: [0, 0, 0, 0, 100, 0, 0, 0, 0] },
+      },
+      unkilledEnd: { n: [2, 1, 1, 0, 1, 0], pct: [40, 20, 20, 0, 20, 0] },
+    });
+
+    const readiness = (await get(`/monsters/small_zombie/readiness?${chosen}`).expect(200))
+      .body as MonsterReadinessResponse;
+    expect(Object.keys(readiness.compare ?? {})).toEqual(['bands']);
+    expect(readiness.compare?.bands).toHaveLength(readiness.bands.length);
+    expect(readiness.overall.encPerDay).toBe(0);
+
+    // The abilities of A = 11/01 against B = nothing before: B is empty.
+    const abilities = (
+      await get('/monsters/small_zombie/abilities?to=2026-11-01&days=1').expect(200)
+    ).body as MonsterAbilitiesResponse;
+    expect([abilities.comparePeriod, abilities.compare]).toEqual([null, null]);
+    // A = 11/02 (no attacks) against B = 11/01: B's rows follow A's, so there are none. The
+    // fixture's attacks are all on 11/01; matching B rows to A rows is checked with the reference
+    // data in src/monsters/monster-calc.spec.ts.
+    const later = (await get('/monsters/small_zombie/abilities?to=2026-11-02&days=1').expect(200))
+      .body as MonsterAbilitiesResponse;
+    expect(later.rows).toEqual([]);
+    expect(later.comparePeriod).toEqual({ from: '2026-11-01', to: '2026-11-01', days: 1 });
+    expect(later.compare).toEqual({ rows: [] });
+
+    // comparison takes no B: the keys are dropped like any unknown query.
+    const { body } = await get(`/monsters/small_zombie/comparison?${PERIOD}`).expect(200);
+    await get(`/monsters/small_zombie/comparison?${PERIOD}&compareTo=2026-11-01&compareDays=9`)
+      .expect(200)
+      .expect(body);
+  });
+
+  it('규칙을 어긴 B는 세 카드 모두 400', async () => {
+    // One request at a time: many parallel requests overflow the test server's listeners.
+    await ['outcomes', 'readiness', 'abilities']
+      .flatMap((card) => [
+        () =>
+          expectBadInput(
+            `/monsters/small_zombie/${card}?to=2026-11-03&days=1&compareTo=2026-11-01&compareDays=2`,
+            'compareTo, compareDays',
+          ),
+        () =>
+          expectBadInput(
+            `/monsters/small_zombie/${card}?to=2026-11-02&days=1&compareTo=2026-11-02&compareDays=1`,
+            'compareTo, compareDays',
+          ),
+        () =>
+          expectBadInput(
+            `/monsters/small_zombie/${card}?to=2026-11-03&days=1&compareDays=1`,
+            'compareTo, compareDays',
+          ),
+        () =>
+          expectBadInput(
+            `/monsters/small_zombie/${card}?to=2026-11-03&days=1&compareTo=2026-10-31&compareDays=1`,
+            'compareTo',
+            '2026-10-31',
+          ),
+      ])
+      .reduce(async (prev, check) => {
+        await prev;
+        await check();
+      }, Promise.resolve());
   });
 
   it('데이터에 없는 날짜는 scope=all이어도 400', async () => {

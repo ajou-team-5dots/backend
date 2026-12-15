@@ -150,7 +150,8 @@ export const buildDifficulty = (
             cmp: c,
             nView: nv,
             nCmp: nc,
-            diff: v !== null && c !== null && c !== 0 ? r4((100 * (v - c)) / c) : null,
+            // A − B in the metric's own unit (%p for death·kill·hp, s for ttk).
+            diff: v !== null && c !== null ? r4(v - c) : null,
             low: nv < MIN_SAMPLE_N || nc < MIN_SAMPLE_N,
           },
         ];
@@ -162,6 +163,8 @@ export const buildDifficulty = (
   return {
     dataVersion: snapshot.dataVersion,
     period: periodOf(meta.days, view),
+    comparePeriod: compare === undefined ? null : periodOf(meta.days, compare),
+    // Deprecated alias of comparePeriod (the name before the other cards had B).
     compare: compare === undefined ? null : periodOf(meta.days, compare),
     rows: [row('all', ALL_DUNGEONS_SCOPE), ...DUNGEONS.map(({ id, name }) => row(id, name))],
   };

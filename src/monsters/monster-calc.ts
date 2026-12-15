@@ -1,7 +1,7 @@
 import { MIN_BAND_PLAYERS, MIN_SAMPLE_N } from '../common/criteria.js';
 import type { DailySnapshot } from '../daily/daily-snapshot.js';
 import { DAY_INDEX_KEY } from '../daily/daily-tables.js';
-import { dayIndexes, dayWindow, periodOf } from '../daily/period.js';
+import { compareFields, dayIndexes, dayWindow, periodOf } from '../daily/period.js';
 import {
   FIELD_PLACE,
   monsterPlaceList,
@@ -15,13 +15,17 @@ import type {
   AbilityBench,
   ComparisonMetric,
   ComparisonMetricName,
+  MonsterAbilitiesCompare,
   MonsterAbilitiesResponse,
   MonsterAbilityRow,
   MonsterCodex,
   MonsterComparisonResponse,
+  MonsterDaily,
   MonsterInfoResponse,
+  MonsterOutcomesCompare,
   MonsterOutcomesResponse,
   MonsterPlace,
+  MonsterReadinessCompare,
   MonsterReadinessResponse,
   MonsterUnitValues,
   Peers,
@@ -49,7 +53,13 @@ export interface MonsterCardArgs {
   days: DayRange;
 }
 
-export interface MonsterOutcomesArgs extends MonsterCardArgs {
+/** The outcomes, readiness and abilities cards, which compare with B. */
+export interface MonsterComparedArgs extends MonsterCardArgs {
+  /** The compare period B; undefined when it is empty or `scope=all`. */
+  compare: DayRange | undefined;
+}
+
+export interface MonsterOutcomesArgs extends MonsterComparedArgs {
   /** The view: `summary` and `daily` always use it, whatever the scope. */
   view: DayRange;
 }
@@ -63,7 +73,7 @@ export interface MonsterComparisonArgs extends MonsterCardArgs {
   comparePlace: MonsterPlace | undefined;
 }
 
-export interface MonsterReadinessArgs extends MonsterCardArgs {
+export interface MonsterReadinessArgs extends MonsterComparedArgs {
   by: ReadinessBy;
 }
 
@@ -259,18 +269,16 @@ export const buildMonsterInfo = (
   };
 };
 
-export const buildMonsterOutcomes = (
-  snapshot: DailySnapshot,
-  { monster, place, scope, days, view }: MonsterOutcomesArgs,
-): MonsterOutcomesResponse => {
-  const { meta } = snapshot;
-  const where = monsterWhere(snapshot, 'mon', monster, place);
-  const sums = ['enc', 'deaths', 'kills', 'tbK', 'tbU', 'c11'];
-  const v = monTotal(snapshot, view, where, sums);
-  const a = days.lo === view.lo && days.hi === view.hi ? v : monTotal(snapshot, days, where, sums);
-  const nv = dayCount(view);
+const OUTCOME_SUMS = ['enc', 'deaths', 'kills', 'tbK', 'tbU', 'c11'];
 
-  const axis = dayWindow(view.hi, Math.max(nv, DAILY_MIN_DAYS));
+/** Daily encounters, deaths and kills over `axis`; `viewFrom` = the first day of the period. */
+const dailyOf = (
+  snapshot: DailySnapshot,
+  where: Cond[],
+  axis: DayRange,
+  viewFrom: number,
+): MonsterDaily => {
+  const { meta } = snapshot;
   const byDay = [DAY_INDEX_KEY];
   const perDayGroup = lookup(
     snapshot.aggregator.agg({
@@ -286,39 +294,31 @@ export const buildMonsterOutcomes = (
   const axisDays = dis.map((i) => meta.days[i] ?? '');
   const from = axisDays[0] ?? '';
   const to = axisDays[axisDays.length - 1] ?? '';
+  return {
+    days: axisDays,
+    viewFrom: meta.days[viewFrom] ?? '',
+    day: dis.map((i) => {
+      const g = perDayGroup(i);
+      return {
+        enc: g.n('enc'),
+        deaths: g.n('deaths'),
+        kills: g.n('kills'),
+        death: rate(g.n('deaths'), g.n('enc')),
+      };
+    }),
+    events: meta.patches
+      .filter(({ date }) => date >= from && date <= to)
+      .map(({ date, label }) => ({ date, label })),
+  };
+};
 
+/** Durations and how unkilled encounters ended, from one total of OUTCOME_SUMS. */
+const endingsOf = (a: Group): Omit<MonsterOutcomesCompare, 'daily'> => {
   const enc = a.n('enc');
   const kills = a.n('kills');
   const unkilled = enc - kills;
   const c11 = a.v('c11');
   return {
-    dataVersion: snapshot.dataVersion,
-    period: periodOf(meta.days, view),
-    scope,
-    summary: {
-      encPerDay: perDay(v.n('enc'), nv),
-      enc: v.n('enc'),
-      deaths: v.n('deaths'),
-      kills: v.n('kills'),
-      death100: rate(v.n('deaths'), v.n('enc')),
-      killRate: rate(v.n('kills'), v.n('enc')),
-    },
-    daily: {
-      days: axisDays,
-      viewFrom: meta.days[view.lo] ?? '',
-      day: dis.map((i) => {
-        const g = perDayGroup(i);
-        return {
-          enc: g.n('enc'),
-          deaths: g.n('deaths'),
-          kills: g.n('kills'),
-          death: rate(g.n('deaths'), g.n('enc')),
-        };
-      }),
-      events: meta.patches
-        .filter(({ date }) => date >= from && date <= to)
-        .map(({ date, label }) => ({ date, label })),
-    },
     duration: {
       killed: {
         n: kills,
@@ -334,6 +334,39 @@ export const buildMonsterOutcomes = (
       },
     },
     unkilledEnd: { n: vectorOr(c11, UNKILLED_END_SLOTS), pct: pctVec(c11) },
+  };
+};
+
+export const buildMonsterOutcomes = (
+  snapshot: DailySnapshot,
+  { monster, place, scope, days, view, compare }: MonsterOutcomesArgs,
+): MonsterOutcomesResponse => {
+  const { meta } = snapshot;
+  const where = monsterWhere(snapshot, 'mon', monster, place);
+  const v = monTotal(snapshot, view, where, OUTCOME_SUMS);
+  const a =
+    days.lo === view.lo && days.hi === view.hi ? v : monTotal(snapshot, days, where, OUTCOME_SUMS);
+  const nv = dayCount(view);
+
+  return {
+    dataVersion: snapshot.dataVersion,
+    period: periodOf(meta.days, view),
+    scope,
+    summary: {
+      encPerDay: perDay(v.n('enc'), nv),
+      enc: v.n('enc'),
+      deaths: v.n('deaths'),
+      kills: v.n('kills'),
+      death100: rate(v.n('deaths'), v.n('enc')),
+      killRate: rate(v.n('kills'), v.n('enc')),
+    },
+    daily: dailyOf(snapshot, where, dayWindow(view.hi, Math.max(nv, DAILY_MIN_DAYS)), view.lo),
+    ...endingsOf(a),
+    // `summary` (the KPIs) is the view's only. B's daily covers its own days (not extended).
+    ...compareFields(meta.days, compare, (range) => ({
+      daily: dailyOf(snapshot, where, range, range.lo),
+      ...endingsOf(monTotal(snapshot, range, where, OUTCOME_SUMS)),
+    })),
   };
 };
 
@@ -449,10 +482,12 @@ export const buildMonsterComparison = (
   };
 };
 
-export const buildMonsterReadiness = (
+/** Every slot of a readiness axis over `days`. */
+const bandsOf = (
   snapshot: DailySnapshot,
-  { monster, place, scope, days, by }: MonsterReadinessArgs,
-): MonsterReadinessResponse => {
+  { monster, place, by }: Pick<MonsterReadinessArgs, 'monster' | 'place' | 'by'>,
+  days: DayRange,
+): MonsterReadinessCompare => {
   const nd = dayCount(days);
   const { dim, slots } = READINESS_DIMS[by];
   const band = lookup(
@@ -469,16 +504,7 @@ export const buildMonsterReadiness = (
     }),
     ['band'],
   );
-  const a = monTotal(snapshot, days, monsterWhere(snapshot, 'mon', monster, place), [
-    'enc',
-    'deaths',
-    'kills',
-  ]);
   return {
-    dataVersion: snapshot.dataVersion,
-    period: periodOf(snapshot.meta.days, days),
-    scope,
-    by,
     bands: Array.from({ length: slots }, (_, b) => {
       const g = band(b);
       const enc = g.n('enc');
@@ -497,19 +523,55 @@ export const buildMonsterReadiness = (
         low: enc < MIN_SAMPLE_N || players === null,
       };
     }),
+  };
+};
+
+export const buildMonsterReadiness = (
+  snapshot: DailySnapshot,
+  args: MonsterReadinessArgs,
+): MonsterReadinessResponse => {
+  const { monster, place, scope, days, by, compare } = args;
+  const nd = dayCount(days);
+  const a = monTotal(snapshot, days, monsterWhere(snapshot, 'mon', monster, place), [
+    'enc',
+    'deaths',
+    'kills',
+  ]);
+  return {
+    dataVersion: snapshot.dataVersion,
+    period: periodOf(snapshot.meta.days, days),
+    scope,
+    by,
+    ...bandsOf(snapshot, args, days),
+    // The reference line stays the view's `overall`: B gives its bands only.
     overall: {
       encPerDay: perDay(a.n('enc'), nd),
       death100: rate(a.n('deaths'), a.n('enc')),
       killRate: rate(a.n('kills'), a.n('enc')),
       dur: median(a.hist('durK', 'durU'), 10),
     },
+    ...compareFields(snapshot.meta.days, compare, (range) => bandsOf(snapshot, args, range)),
   };
 };
 
-export const buildMonsterAbilities = (
+interface AbilityTable {
+  /** This monster's abilities, in the reference's order. */
+  groups: Group[];
+  /** The row of one ability from its group (EMPTY_GROUP when not used in these days). */
+  rowOf: (ability: string, g: Group) => MonsterAbilityRow;
+}
+
+/**
+ * This monster's abilities over `days` (in the reference's order) and the row of one of them,
+ * with the bench of that period (medians over same-grade monsters' abilities). An ability not
+ * used in these days gives a row of zeros and nulls.
+ */
+// Exported for the spec, which checks the bench and shares of a B row against it.
+export const abilityTable = (
   snapshot: DailySnapshot,
-  { monster, place, scope, days }: MonsterCardArgs,
-): MonsterAbilitiesResponse => {
+  { monster, place }: Pick<MonsterCardArgs, 'monster' | 'place'>,
+  days: DayRange,
+): AbilityTable => {
   const { aggregator, meta } = snapshot;
   const groups = aggregator.agg({
     table: 'atk',
@@ -557,37 +619,52 @@ export const buildMonsterAbilities = (
     return { ...bench };
   };
 
+  const rowOf = (ability: string, g: Group): MonsterAbilityRow => {
+    const kind = kindOf(ability);
+    const hit = g.n('hit');
+    const per = (measure: string): number | null => (hit ? r4(g.n(measure) / hit) : null);
+    return {
+      ability,
+      name: skillName(ability, meta.abilities.get(ability)?.label, kind),
+      kind,
+      use: g.n('use'),
+      useShare: rate(g.n('use'), totalUse),
+      dmgShare: rate(g.n('dmg'), totalDmg),
+      hitRate: rate(g.n('hitUse'), g.n('use')),
+      pct: per('pctSum'),
+      pct1: per('pct1Sum'),
+      hit,
+      multiShare: rate(g.n('multi'), hit),
+      evPerHit: per('ev'),
+      bench: benchOf(kind),
+    };
+  };
+  return { groups, rowOf };
+};
+
+export const buildMonsterAbilities = (
+  snapshot: DailySnapshot,
+  args: MonsterComparedArgs,
+): MonsterAbilitiesResponse => {
+  const { scope, days, compare } = args;
+  const { groups, rowOf } = abilityTable(snapshot, args, days);
   const rows = groups
     // period.py skips abilities never cast (damage only).
     .filter((g) => g.n('use') !== 0)
-    .map((g): MonsterAbilityRow => {
-      const ability = String(g.key('ability'));
-      const kind = kindOf(ability);
-      const hit = g.n('hit');
-      const per = (measure: string): number | null => (hit ? r4(g.n(measure) / hit) : null);
-      return {
-        ability,
-        name: skillName(ability, meta.abilities.get(ability)?.label, kind),
-        kind,
-        use: g.n('use'),
-        useShare: rate(g.n('use'), totalUse),
-        dmgShare: rate(g.n('dmg'), totalDmg),
-        hitRate: rate(g.n('hitUse'), g.n('use')),
-        pct: per('pctSum'),
-        pct1: per('pct1Sum'),
-        hit,
-        multiShare: rate(g.n('multi'), hit),
-        evPerHit: per('ev'),
-        bench: benchOf(kind),
-      };
-    })
+    .map((g) => rowOf(String(g.key('ability')), g))
     // Array.prototype.sort is stable: equal shares and uses keep the reference's order.
     .sort((x, y) => (y.dmgShare ?? 0) - (x.dmgShare ?? 0) || y.use - x.use);
 
   return {
     dataVersion: snapshot.dataVersion,
-    period: periodOf(meta.days, days),
+    period: periodOf(snapshot.meta.days, days),
     scope,
     rows,
+    // B per row of the view, matched by ability id, with B's own bench.
+    ...compareFields(snapshot.meta.days, compare, (range): MonsterAbilitiesCompare => {
+      const b = abilityTable(snapshot, args, range);
+      const byAbility = lookup(b.groups, ['ability']);
+      return { rows: rows.map(({ ability }) => b.rowOf(ability, byAbility(ability))) };
+    }),
   };
 };
