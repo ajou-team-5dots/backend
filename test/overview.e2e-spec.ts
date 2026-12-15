@@ -141,6 +141,7 @@ describe('GET /overview, /overview/difficulty (e2e)', () => {
     ).body as DifficultyResponse;
     expect(body.period).toEqual({ from: '2026-11-03', to: '2026-11-03', days: 1 });
     expect(body.compare).toEqual({ from: '2026-11-01', to: '2026-11-01', days: 1 });
+    expect(body.comparePeriod).toEqual(body.compare);
     // The fixture's daily_diff has one row, on 11/01: all of it is in the compare period.
     expect(body.rows[0]?.cells.kill).toMatchObject({ view: null, cmp: 80, nCmp: 10, diff: null });
 

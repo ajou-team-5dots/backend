@@ -169,7 +169,7 @@
 - `progress`(처치·채집 진행 현황): `{ days[], kill[날][6], mine[날][4] }`
 - `play`(던전별 플레이 양상): `{ kinds: { [dungeonId]: { pct[3], n[4], classifiedPerDay, shortPerDay } } }`
 
-**`GET /overview/difficulty`**: 쿼리 `compareTo?`, `compareDays?`(위 「비교 기간」 규칙). 응답 `{ compare: { from, to, days } | null, rows: [{ scope, cells: { death|kill|ttk|hp: { view, cmp, nView, nCmp, diff, low } } }] }` (`scope` = `all` + 4개 `dungeonId`). 이 경로만 B의 날짜를 `comparePeriod`가 아니라 `compare`로 준다(이전 계약 유지). B가 비면 `compare: null`, 칸마다 `cmp`·`diff`는 `null`, `low: true`다.
+**`GET /overview/difficulty`**: 쿼리 `compareTo?`, `compareDays?`(위 「비교 기간」 규칙). 응답 `{ comparePeriod: { from, to, days } | null, compare, rows: [{ scope, cells: { death|kill|ttk|hp: { view, cmp, nView, nCmp, diff, low } } }] }` (`scope` = `all` + 4개 `dungeonId`). B의 날짜는 다른 카드처럼 `comparePeriod`로 준다. `compare`는 같은 값을 담은 옛 이름이며 지금 화면을 위해 남겨 두었다(deprecated, 새 코드는 `comparePeriod`를 쓴다). B가 비면 `comparePeriod`·`compare`가 `null`, 칸마다 `cmp`·`diff`는 `null`, `low: true`다.
 
 - `diff`는 **A − B 절대 차**다(`view − cmp`): `death`·`kill`·`hp`는 %p, `ttk`는 초. 한쪽이 `null`이면 `null`. 기준 구현은 상대 %(`(view − cmp) ÷ cmp × 100`)라서 대조 테스트에서 바꿔 비교한다(7장).
 - 난이도 카드의 "평소" 판정 같은 표시 기준값은 API가 주지 않는다. 화면 쪽 규칙이다.
@@ -231,18 +231,18 @@
 
 ### 경계 경우
 
-| 경우                                                               | 응답                                                                                                                            |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| 비교 기간이 비었음(기본 B가 데이터 안에 다 있지 않음)              | `/overview/difficulty`: `compare: null`, 칸의 `cmp`·`diff`는 `null`, `low: true`. 다른 카드: `comparePeriod`·`compare`가 `null` |
-| 조회 기간이 데이터 첫날 앞으로 넘어감                              | 잘린 기간으로 계산. 프론트는 요청 값이 아니라 응답의 `period`를 보인다. B는 비어 있다(앞에 날짜가 없음)                         |
-| 직접 고른 B가 규칙을 어김(일수 다름, 겹침, A 뒤, 첫날 앞으로 잘림) | `400 잘못된 입력: compareTo, compareDays`                                                                                       |
-| `scope=all`                                                        | `comparePeriod`·`compare`는 `null`(B 쿼리 검사는 함)                                                                            |
-| 던전 카드에 `stage`가 있음                                         | `mapStage`는 무시                                                                                                               |
-| `peers=grade`                                                      | 요청의 `compareArea`·`compareStage`는 무시하고 응답에는 `meArea`·`meStage`를 넣음                                               |
-| `to`·`compareTo`가 데이터에 없는 날짜                              | `400`                                                                                                                           |
-| 공유받은 화면 URL의 날짜가 데이터 범위 밖                          | 프론트가 `/catalog`의 날짜 범위로 먼저 맞춘 뒤 부른다                                                                           |
-| 이 몬스터가 나온 적 없는 장소                                      | 값이 0인 응답(`404` 아님)                                                                                                       |
-| 오류                                                               | Nest 기본 본문 `{ statusCode, message, error }`. 프론트는 그 카드에만 오류 표시                                                 |
+| 경우                                                               | 응답                                                                                                                                               |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 비교 기간이 비었음(기본 B가 데이터 안에 다 있지 않음)              | `/overview/difficulty`: `comparePeriod`·`compare`가 `null`, 칸의 `cmp`·`diff`는 `null`, `low: true`. 다른 카드: `comparePeriod`·`compare`가 `null` |
+| 조회 기간이 데이터 첫날 앞으로 넘어감                              | 잘린 기간으로 계산. 프론트는 요청 값이 아니라 응답의 `period`를 보인다. B는 비어 있다(앞에 날짜가 없음)                                            |
+| 직접 고른 B가 규칙을 어김(일수 다름, 겹침, A 뒤, 첫날 앞으로 잘림) | `400 잘못된 입력: compareTo, compareDays`                                                                                                          |
+| `scope=all`                                                        | `comparePeriod`·`compare`는 `null`(B 쿼리 검사는 함)                                                                                               |
+| 던전 카드에 `stage`가 있음                                         | `mapStage`는 무시                                                                                                                                  |
+| `peers=grade`                                                      | 요청의 `compareArea`·`compareStage`는 무시하고 응답에는 `meArea`·`meStage`를 넣음                                                                  |
+| `to`·`compareTo`가 데이터에 없는 날짜                              | `400`                                                                                                                                              |
+| 공유받은 화면 URL의 날짜가 데이터 범위 밖                          | 프론트가 `/catalog`의 날짜 범위로 먼저 맞춘 뒤 부른다                                                                                              |
+| 이 몬스터가 나온 적 없는 장소                                      | 값이 0인 응답(`404` 아님)                                                                                                                          |
+| 오류                                                               | Nest 기본 본문 `{ statusCode, message, error }`. 프론트는 그 카드에만 오류 표시                                                                    |
 
 ### 캐시와 버전
 

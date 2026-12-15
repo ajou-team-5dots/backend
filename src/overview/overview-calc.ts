@@ -163,6 +163,8 @@ export const buildDifficulty = (
   return {
     dataVersion: snapshot.dataVersion,
     period: periodOf(meta.days, view),
+    comparePeriod: compare === undefined ? null : periodOf(meta.days, compare),
+    // Deprecated alias of comparePeriod (the name before the other cards had B).
     compare: compare === undefined ? null : periodOf(meta.days, compare),
     rows: [row('all', ALL_DUNGEONS_SCOPE), ...DUNGEONS.map(({ id, name }) => row(id, name))],
   };

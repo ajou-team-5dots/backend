@@ -128,6 +128,7 @@ describe('메인 화면 계산 (기준 구현 period.py home과 대조)', () => 
 
     it('GET /overview/difficulty', () => {
       const result = service.difficulty(query);
+      expect(result.comparePeriod).toEqual(result.compare);
       const cut = cutCompare({ query, home });
       expectClose(
         { period: result.period, compare: result.compare, rows: result.rows },

@@ -146,6 +146,11 @@ export interface DifficultyResponse {
   dataVersion: string;
   period: Period;
   /** The compare period B; null when it is empty (the default B is not all in the data). */
+  comparePeriod: Period | null;
+  /**
+   * The same as `comparePeriod`.
+   * @deprecated Use `comparePeriod`, the name the other cards use. Kept for the current screens.
+   */
   compare: Period | null;
   rows: DifficultyRow[];
 }
