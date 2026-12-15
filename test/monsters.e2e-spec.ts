@@ -299,6 +299,9 @@ describe('GET /monsters/{monsterId}[/…] (e2e)', () => {
     await expectBadInput(`${base}&area=unknown&stage=0`, 'stage');
     await expectBadInput(`${base}&area=forest&stage=1`, 'stage');
     await expectBadInput(`${base}&area=castle&stage=3`, 'area', 'castle');
+    // Object.prototype names are not areas either: only `area` is named, never a 500.
+    await expectBadInput(`${base}&area=constructor&stage=1`, 'area', 'constructor');
+    await expectBadInput(`${base}&area=__proto__&stage=1`, 'area', '__proto__');
     await expectBadInput(`${base}&area=forest&stage=03`, 'stage');
     await expectBadInput(`${base}&area=forest&area=mine&stage=3`, 'area');
     await get(`${base}&area=unknown&stage=1`).expect(200);
