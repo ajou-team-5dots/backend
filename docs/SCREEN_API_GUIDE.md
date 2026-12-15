@@ -169,7 +169,7 @@
   - `unkilledEnd`(`m11`, 처치하지 못한 교전은 어떻게 끝났나?): `{ n[6], pct[6] }`
 - `comparison`(`m2`): `{ peers, compareArea, compareStage, meArea, meStage, units, me: { enc, encPerDay, death100, killRate, ttk, level }, metrics: { encPerDay|death100|killRate|ttk|level: { min, max, mean, me, vsMean } | null } }`
   - 쿼리 `peers` = `grade`(기본, 같은 등급 = `role`·`grade`가 둘 다 같음) \| `area`(같은 장소) = 기준 구현 `group`. `compareArea`·`compareStage` = `cmpPlace`이고, `peers=area`에서 생략하면 `meArea`·`meStage`를 쓴다. `peers=grade`이면 요청의 `compareArea`·`compareStage`는 무시하고 응답의 `compareArea`·`compareStage`에 `meArea`·`meStage`를 넣는다.
-  - `meArea`·`meStage`: 이 몬스터 값의 장소(기준 구현 `mePlace`). 장소가 전체면 교전이 가장 많은 장소다.
+  - `meArea`·`meStage`: 이 몬스터 값의 장소(기준 구현 `mePlace`). 장소가 전체면 교전이 가장 많은 장소다. 그 장소 키를 API 모양으로 바꿀 수 없으면(예: 던전 1단계 `'숲|1'`) 비교는 서버 안에서 원래 키로 하고, 응답의 `meArea`·`meStage`는 `null`이다(`peers=area`에서 비교 장소를 생략했으면 `compareArea`·`compareStage`도 `null`). #38을 만들 때 실데이터의 장소 키 18개는 모두 바뀌었다.
   - `metrics.*`: 비교 대상이 없거나 이 몬스터 값이 없으면 `null`.
 - `readiness`(`m345`): `{ by, bands: [{ band, enc, encPerDay, players, death100, killRate, dur, low }], overall }`. 쿼리 `by` = `weapon`(기본) \| `level` \| `armor` = 기준 구현 `dim`(`wi`·`lb`·`at`). `overall`은 카드 `scope`의 기간(카드 안 다른 값과 같은 기간)으로 계산한다.
   - `players`(서로 다른 플레이어 수)가 5명 미만이면 `players: null`, `low: true`로 준다(교전 0인 칸도 `null`). 교전 30회 미만이라서 `low`인 것과는 별개 조건이다(둘 중 하나면 `low`).
@@ -351,6 +351,7 @@ GET /monsters/small_zombie/readiness?to=2026-11-16&days=7&area=forest&stage=3&by
 | `/catalog`의 `patches`           | 데이터 날짜 범위 안의 패치만                                                                           | `EVENTS` 전체                                                                         |
 | `drops`                          | 교전 수 관계없이, NULL `p`·`q` 제외                                                                    | 교전 30회 이상 몬스터만                                                               |
 | `comparison`의 `peers=grade`     | `compareArea`·`compareStage`에 `meArea`·`meStage`를 넣는다                                             | `cmpPlace or mePlace`라 요청 값이 그대로 나옴                                         |
+| `comparison`의 못 바꾸는 장소 키 | 원래 키로 비교하고 응답의 장소(`meArea`·`meStage` 등)는 `null`(5장)                                    | `mePlace`·`cmpPlace`에 키를 그대로 씀                                                 |
 | 날짜·던전 키                     | ISO 날짜, `dungeonId`                                                                                  | `'MM/DD'`, 한글 이름                                                                  |
 
 - **이름 대응표**: 대조 테스트는 기준 구현 결과의 이름을 아래처럼 바꾼 뒤 비교한다. `kpi` → `outcomes.summary`, `m78` → `outcomes.daily`, `m910` → `outcomes.duration`, `m11` → `outcomes.unkilledEnd`, `m2` → `comparison`(`mePlace` → `meArea`·`meStage`), `m345` → `readiness`, `m6` → `abilities.rows`, `diff` → `overview/difficulty`(`'던전 전체'` → `all`), `recent` → `dungeons/…/trend`, `polar` → `deaths.map`(`layers`는 층 번호 0·1·2 순서의 배열), `monTable` → `dungeons/…/monsters.rows`, `monInfo`·`codex`·`reward`·`places` → `/monsters/{monsterId}`(`tier` → `grade`, `reward.items` → `drops`). 던전 한글 키는 `dungeonId`로 바꾼다. 쿼리 이름은 `group` → `peers`(`place` → `area`), `dim` → `by`, `cmpPlace` → `compareArea`·`compareStage`, `polarStage` → `mapStage`.
