@@ -74,26 +74,28 @@
 - 경로는 자원 이름(명사)으로 짓고 동사를 넣지 않는다. 접두어 없이 둔다. 모두 `GET`(읽기 전용)이다.
 - 응답 필드 이름은 뜻이 드러나게 짓는다. 기준 구현의 그래프 번호(`m78`, `m345` 등)는 쓰지 않고, 대조 테스트에서 이름 대응표와 「기준 구현과 일부러 다르게 하는 곳」(7장)을 적용해 비교한다.
 - 모든 응답에 `dataVersion`(집계표 버전, 아래 「캐시와 버전」)과 `period`(`{ from, to, days }`)를 넣는다. `period`는 카드가 실제로 더한 기간이다(`scope=all`이면 전체 날짜). 예외: 던전 `trend`는 `scope`가 없어 늘 조회 기간이고, 몬스터 `outcomes`는 `summary`·`daily`가 조회 기간이라 늘 조회 기간이다. 기간이 없는 `/catalog`·`/monsters/{monsterId}`에는 `period`가 없다. `scope`를 받는 경로는 `scope`도 넣는다.
+- 비교 기간 B를 받는 던전·몬스터 카드 8개는 `comparePeriod`(B의 `{ from, to, days }`)와 `compare`(그 카드의 핵심 값을 B로 계산한 것)를 더 넣는다. 기존 필드는 그대로 A(조회 기간) 값이다. 규칙은 아래 「비교 기간」.
 - **응답 타입은 이 저장소 `src/types/screen-api.ts`가 기준이다.** `frontend` 저장소는 이 파일을 복사해 쓴다.
 
 | 경로                                   | 화면 · 카드                          | 쿼리 (공통 `to`·`days` 외)                                           | 기준 구현                                                      |
 | -------------------------------------- | ------------------------------------ | -------------------------------------------------------------------- | -------------------------------------------------------------- |
 | `GET /catalog`                         | 앱 시작 (날짜·던전·몬스터 목록)      | 없음 (`to`·`days`도 없음)                                            | `mart.meta_*`(파일 모드는 메타 파일), `KINDS`, `export_web.py` |
 | `GET /overview`                        | 메인: 추이 · 진행 현황 · 플레이 양상 | 없음                                                                 | `home()`의 `trend`·`progress`·`play`                           |
-| `GET /overview/difficulty`             | 메인: 특정 기간과 달라진 난이도      | `compareTo?`, `compareDays?`                                         | `home()`의 `diff`                                              |
-| `GET /dungeons/{dungeonId}/trend`      | 던전: 최근 변화                      | `stage?`                                                             | `dungeon()`의 `recent`                                         |
-| `GET /dungeons/{dungeonId}/players`    | 던전: 입장한 플레이어                | `scope?`                                                             | `level`, `armor`                                               |
-| `GET /dungeons/{dungeonId}/flow`       | 던전: 활동과 전투 흐름               | `scope?`, `stage?`                                                   | `runType`, `encPerRun`, `sankey`, `toFirst`, `toNext`          |
-| `GET /dungeons/{dungeonId}/deaths`     | 던전: 사망이 집중된 조건과 공간      | `scope?`, `stage?`, `mapStage?`                                      | `deathRuns`, `polar`                                           |
-| `GET /dungeons/{dungeonId}/monsters`   | 던전: 몬스터별 점검                  | `scope?`, `stage?`                                                   | `monTable`                                                     |
+| `GET /overview/difficulty`             | 메인: 특정 기간과 달라진 난이도      | B                                                                    | `home()`의 `diff`                                              |
+| `GET /dungeons/{dungeonId}/trend`      | 던전: 최근 변화                      | `stage?`, B                                                          | `dungeon()`의 `recent`                                         |
+| `GET /dungeons/{dungeonId}/players`    | 던전: 입장한 플레이어                | `scope?`, B                                                          | `level`, `armor`                                               |
+| `GET /dungeons/{dungeonId}/flow`       | 던전: 활동과 전투 흐름               | `scope?`, `stage?`, B                                                | `runType`, `encPerRun`, `sankey`, `toFirst`, `toNext`          |
+| `GET /dungeons/{dungeonId}/deaths`     | 던전: 사망이 집중된 조건과 공간      | `scope?`, `stage?`, `mapStage?`, B                                   | `deathRuns`, `polar`                                           |
+| `GET /dungeons/{dungeonId}/monsters`   | 던전: 몬스터별 점검                  | `scope?`, `stage?`, B                                                | `monTable`                                                     |
 | `GET /monsters/{monsterId}`            | 몬스터: 기본 정보 카드               | 없음 (`to`·`days`도 없음)                                            | `export_web.py`의 `monInfo`·`codex`·`reward`·`places`          |
-| `GET /monsters/{monsterId}/outcomes`   | 몬스터: 전투 결과와 최근 변화        | `scope?`, `area?`·`stage?`                                           | `monster()`의 `kpi`, `m78`, `m910`, `m11`                      |
+| `GET /monsters/{monsterId}/outcomes`   | 몬스터: 전투 결과와 최근 변화        | `scope?`, `area?`·`stage?`, B                                        | `monster()`의 `kpi`, `m78`, `m910`, `m11`                      |
 | `GET /monsters/{monsterId}/comparison` | 몬스터: 다른 몬스터와의 차이         | `scope?`, `area?`·`stage?`, `peers?`, `compareArea?`·`compareStage?` | `m2`                                                           |
-| `GET /monsters/{monsterId}/readiness`  | 몬스터: 준비 상태와 전투 결과        | `scope?`, `area?`·`stage?`, `by?`                                    | `m345`                                                         |
-| `GET /monsters/{monsterId}/abilities`  | 몬스터: 공격 패턴별 부담             | `scope?`, `area?`·`stage?`                                           | `m6`                                                           |
+| `GET /monsters/{monsterId}/readiness`  | 몬스터: 준비 상태와 전투 결과        | `scope?`, `area?`·`stage?`, `by?`, B                                 | `m345`                                                         |
+| `GET /monsters/{monsterId}/abilities`  | 몬스터: 공격 패턴별 부담             | `scope?`, `area?`·`stage?`, B                                        | `m6`                                                           |
 
 - 던전 `players`·`flow`의 단계별 막대(`level`, `armor`, `runType`, `encPerRun`, `toFirst`, `toNext`)와 `deathRuns`는 늘 전체 단계 줄(`stage 0`)과 2~5단계 줄을 모두 준다. 고른 단계 강조는 프론트가 한다. 단계별 막대 줄마다 `n`(그 막대 표본 수 = 벡터 합)과 `low`(`n < 30`)를 넣는다. `eb`·`tf`·`tg`는 교전이 있는 런 같은 부분 집합이라 실데이터 544줄 중 129줄에서 런 수와 다르고 `lb`도 3줄이 다르므로, 런 수가 아니라 그 막대 벡터의 합을 `n`으로 쓴다(`runType`은 `c` 4칸 합 = 런 수).
 - 던전 `stage`가 바꾸는 값은 `trend`, `sankey`, `polar`, `monTable`뿐이다. 그래서 단계를 바꾸면 `trend`·`flow`·`deaths`·`monsters`만 다시 부르고 `players`는 다시 부르지 않는다(`players`는 `stage`를 받지 않는다).
+- 표의 B = 비교 기간 `compareTo?`·`compareDays?`(아래 「비교 기간」). `/catalog`, `/overview`, `/monsters/{monsterId}`, `/monsters/{monsterId}/comparison`은 B를 받지 않는다(보내면 모르는 쿼리처럼 버린다).
 - 몬스터 `outcomes`의 `summary`·`daily`는 `scope`를 무시한다. `summary`는 늘 조회 기간, `daily`는 늘 조회 기간을 7일 이상으로 채운 구간(`padded7`)이다. `scope`는 `duration`·`unkilledEnd`에만 적용한다.
 
 ### 식별자
@@ -115,6 +117,8 @@
 | `scope` | 선택 | `period`(기본) \| `all` | `view`\|`all`  | 이 카드를 조회 기간으로 계산할지 전체 날짜로 계산할지                        |
 | `v`     | 선택 | `^[0-9a-f]{12}$`        | 없음           | 프론트가 아는 `dataVersion`. 캐시용(아래 「캐시와 버전」). 값 계산에는 안 씀 |
 
+비교 기간 쿼리 `compareTo`(`YYYY-MM-DD`)·`compareDays`(정수 1~400)는 B를 받는 경로에서만 쓴다(기준 구현 `cmpEnd`·`cmpN`). 둘 다 주거나 둘 다 생략한다.
+
 몬스터 장소 쿼리: `area`와 `stage`(정수) = 기준 구현 `place`. 둘 다 생략하면 전체(`'전체'`). `area`를 주면 `stage`도 필수이고, `area` 없이 `stage`만 주면 `400`이다. 이 몬스터가 나온 적 없는 장소면 `404`가 아니라 값이 0인 응답을 준다.
 
 기준 구현의 날짜는 `'MM/DD'`이다. API는 연도가 있는 ISO 날짜(`YYYY-MM-DD`)를 받고 돌려주며, 서버 안에서만 바꾼다(URL에 `/`가 들어가지 않게).
@@ -128,8 +132,30 @@
 - 정해진 값만 받는 쿼리: `scope`(`period`·`all`), `by`(`weapon`·`level`·`armor`), `peers`(`grade`·`area`), 던전 `stage`·`mapStage`(2~5).
 - 몬스터 `area`·`stage`: 장소 형식이 틀리면 `400`(`field`는 0, `unknown`은 1, 던전은 2~5). 몬스터별 `places`로 검증하지 않는다(나온 적 없는 장소면 값이 0인 응답).
 - `compareArea`·`compareStage`: 둘 다 있거나 둘 다 없어야 하고, 던전과 2~5단계만 받는다(기준 구현의 비교 단위는 필드와 종류 모름 장소를 뺀다).
-- `compareTo`·`compareDays`: 둘 다 있거나 둘 다 없어야 한다. `compareTo`가 데이터에 없는 날짜면 `400`.
+- `compareTo`·`compareDays`: 둘 다 있거나 둘 다 없어야 한다. `compareTo`가 데이터에 없는 날짜면 `400`(`잘못된 입력: compareTo`). 아래 「비교 기간」 규칙을 어기면 `400`(`잘못된 입력: compareTo, compareDays`).
 - **검증 오류 메시지는 필드 이름만 적고, 받은 값을 되풀이하지 않는다.** 경로 매개변수도 `{ dungeonId }`처럼 객체로 검사해 메시지가 `잘못된 입력: dungeonId`처럼 필드 이름을 담게 한다(문자열 하나를 검사하면 경로가 비어 필드 이름이 안 나온다). 형식(`^[a-z0-9_]{1,64}$`)은 맞지만 없는 id는 `404`다.
+
+### 비교 기간
+
+최종 기획(12/11)의 조회 기간 A와 비교 기간 B. 헤더에서 두 기간을 정하고, 메인·던전·몬스터 화면을 오가도 둘 다 유지한다. 규칙은 `src/daily/period.ts`의 `resolveCompare` 하나가 정한다.
+
+- **B는 A와 같은 일수(`compareDays = days`)이고, 모든 날짜가 데이터 안에 있으며, A의 첫날보다 앞에서 끝난다**(겹침 금지, A 뒤·미래 금지). 어기면 `400 잘못된 입력: compareTo, compareDays`.
+- **B를 생략하면 A 바로 앞 `days`일**이다. 그 날짜가 모두 데이터 안에 있지 않으면(A가 데이터 앞쪽이라 B가 잘림) B는 비어 있다. 잘린 B로 계산하지 않는다(일수가 A와 달라지므로, 7장).
+- B가 비었거나 카드가 `scope=all`이면 `comparePeriod: null`, `compare: null`이다. `scope=all`이어도 B 쿼리는 검사한다(틀리면 `400`).
+- `compare`는 **그 카드를 B 날짜(`to = B 끝`, `days = B 일수`)로 부른 응답의 핵심 값과 같다.** 단위 테스트가 카드마다 이것을 확인한다. 예외는 카드별 설명에 적는다(일별 축은 늘리지 않음, 지도 단계·표 행은 A 기준).
+- 증감은 **A − B**로 통일한다. 비율 지표는 %p, 처치 시간은 초처럼 그 지표의 단위다. 던전·몬스터 카드는 A·B 값만 주고 증감은 프론트가 뺀다. `/overview/difficulty`는 칸마다 `diff`(A − B)를 준다.
+- 일별 카드(던전 `trend`, 몬스터 `outcomes.daily`)는 **Day N으로 맞춘다.** `compare`의 일별 배열은 B 자기 날짜만(`B 일수`칸, 7일로 늘리지 않음) 담고, B의 Day 1은 첫 칸이다. A의 Day 1은 `viewFrom`이다(A 축은 지금처럼 7일 이상으로 늘어날 수 있다).
+
+| 경로                       | `compare`                                                                                                                                                                        |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/dungeons/{id}/trend`     | `{ days[], enc[], runs[], death[], deathN[], events[] }`: B 날짜만                                                                                                               |
+| `/dungeons/{id}/players`   | `{ level, armor }`                                                                                                                                                               |
+| `/dungeons/{id}/flow`      | `{ runType, encPerRun, sankey, toFirst, toNext }` (`sankey`도 같이 준다. 화면은 지금 A만 쓴다)                                                                                   |
+| `/dungeons/{id}/deaths`    | `{ deathRuns, map }`. **B 지도의 단계는 A의 `map.stage`로 고정**(B만 보고 고르면 단계가 달라질 수 있다)                                                                          |
+| `/dungeons/{id}/monsters`  | `{ rows: [{ monster, encPerDay, death100, ttk, hp, level, low }] }`. **A의 `rows`와 같은 순서·길이**로 몬스터 id에 맞춘다. B에 없으면 `encPerDay: 0`, 나머지 `null`, `low: true` |
+| `/monsters/{id}/outcomes`  | `{ daily, duration, unkilledEnd }`. `summary`(KPI)는 A만. `daily`는 B 날짜만(`viewFrom` = B 첫날)                                                                                |
+| `/monsters/{id}/readiness` | `{ bands }`. 참조선 `overall`은 A만                                                                                                                                              |
+| `/monsters/{id}/abilities` | `{ rows }`. **A의 `rows`와 같은 순서·길이**로 공격 id에 맞춘다. `bench`(동등급 중앙값)는 B 기간으로 따로 계산한다. B에 쓰지 않은 공격은 `use: 0`, 비율 `null`                    |
 
 ### 경로별 쿼리·응답
 
@@ -143,13 +169,14 @@
 - `progress`(처치·채집 진행 현황): `{ days[], kill[날][6], mine[날][4] }`
 - `play`(던전별 플레이 양상): `{ kinds: { [dungeonId]: { pct[3], n[4], classifiedPerDay, shortPerDay } } }`
 
-**`GET /overview/difficulty`**: 쿼리 `compareTo?`, `compareDays?`(기준 구현 `cmpEnd`·`cmpN`. 없으면 조회 기간 바로 앞 같은 길이). 응답 `{ compare: { from, to, days } | null, rows: [{ scope, cells: { death|kill|ttk|hp: { view, cmp, nView, nCmp, diff, low } } }] }` (`scope` = `all` + 4개 `dungeonId`). 비교 기간이 비면(조회 기간 앞에 날짜가 없음) `compare: null`, 칸마다 `cmp`·`diff`는 `null`, `low: true`다.
+**`GET /overview/difficulty`**: 쿼리 `compareTo?`, `compareDays?`(위 「비교 기간」 규칙). 응답 `{ compare: { from, to, days } | null, rows: [{ scope, cells: { death|kill|ttk|hp: { view, cmp, nView, nCmp, diff, low } } }] }` (`scope` = `all` + 4개 `dungeonId`). 이 경로만 B의 날짜를 `comparePeriod`가 아니라 `compare`로 준다(이전 계약 유지). B가 비면 `compare: null`, 칸마다 `cmp`·`diff`는 `null`, `low: true`다.
 
-- 난이도 카드의 "평소" 판정(차이 ±15% 안, 처치율은 ±2.5%p 안)은 기준 구현에도 API에도 없는 화면 쪽 표시 규칙이다. API는 칸마다 `view`·`cmp`·`diff`(%)·`low`만 주며, 처치율의 %p 판정은 `view − cmp`로 프론트가 계산한다. 이 기준값을 API가 줘야 하는지는 `확인 필요`(지금은 주지 않음).
+- `diff`는 **A − B 절대 차**다(`view − cmp`): `death`·`kill`·`hp`는 %p, `ttk`는 초. 한쪽이 `null`이면 `null`. 기준 구현은 상대 %(`(view − cmp) ÷ cmp × 100`)라서 대조 테스트에서 바꿔 비교한다(7장).
+- 난이도 카드의 "평소" 판정 같은 표시 기준값은 API가 주지 않는다. 화면 쪽 규칙이다.
 
 **던전 카드** (`stage?` = `2`~`5`, 생략하면 전체 단계 = 기준 구현 `stage=0`):
 
-- `trend`: `{ days[], viewFrom, enc[], runs[], death[], deathN[[사망, 교전]], events[] }`
+- `trend`: `{ days[], viewFrom, enc[], runs[], death[], deathN[[사망, 교전]], events[] }`. B는 「비교 기간」 표처럼 B 날짜만(Day N)
 - `players`: `{ level, armor }`, 줄마다 `{ stage, pct[], nPerDay, n, low }` (`stage 0` = 전체)
 - `flow`: `{ runType, encPerRun, sankey, toFirst, toNext }`. `runType` 줄마다 `{ stage, pct[3], nPerDay, shortPerDay, n, low }`, `encPerRun`은 1–5 · 6–20 · 21–50 · 51회 이상 비율, `sankey`는 `{ entry, pre[3], post[4], links, perDay, foughtShare }`, `toFirst`·`toNext`는 시간 구간 비율. `encPerRun`·`toFirst`·`toNext` 줄도 `{ stage, pct[], nPerDay, n, low }`
 - `deaths`: `{ deathRuns: [{ stage, rate, died, n }], map: { stage, layers: [이동[60], 교전 시작[60], 사망[60]], totals, outer } }` (기준 구현 `polar`, 고리 5 × 방향 12). `mapStage?`는 `stage`를 생략했을 때 지도에 보일 단계(기준 구현 `polarStage`). `stage`가 있으면 `mapStage`는 무시한다.
@@ -204,38 +231,40 @@
 
 ### 경계 경우
 
-| 경우                                           | 응답                                                                              |
-| ---------------------------------------------- | --------------------------------------------------------------------------------- |
-| 비교 기간이 비었음(조회 기간 앞에 날짜가 없음) | `compare: null`, 칸의 `cmp`·`diff`는 `null`, `low: true`                          |
-| 조회·비교 기간이 데이터 첫날 앞으로 넘어감     | 잘린 기간으로 계산. 프론트는 요청 값이 아니라 응답의 `period`·`compare`를 보인다  |
-| 던전 카드에 `stage`가 있음                     | `mapStage`는 무시                                                                 |
-| `peers=grade`                                  | 요청의 `compareArea`·`compareStage`는 무시하고 응답에는 `meArea`·`meStage`를 넣음 |
-| `to`·`compareTo`가 데이터에 없는 날짜          | `400`                                                                             |
-| 공유받은 화면 URL의 날짜가 데이터 범위 밖      | 프론트가 `/catalog`의 날짜 범위로 먼저 맞춘 뒤 부른다                             |
-| 이 몬스터가 나온 적 없는 장소                  | 값이 0인 응답(`404` 아님)                                                         |
-| 오류                                           | Nest 기본 본문 `{ statusCode, message, error }`. 프론트는 그 카드에만 오류 표시   |
+| 경우                                                               | 응답                                                                                                                            |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| 비교 기간이 비었음(기본 B가 데이터 안에 다 있지 않음)              | `/overview/difficulty`: `compare: null`, 칸의 `cmp`·`diff`는 `null`, `low: true`. 다른 카드: `comparePeriod`·`compare`가 `null` |
+| 조회 기간이 데이터 첫날 앞으로 넘어감                              | 잘린 기간으로 계산. 프론트는 요청 값이 아니라 응답의 `period`를 보인다. B는 비어 있다(앞에 날짜가 없음)                         |
+| 직접 고른 B가 규칙을 어김(일수 다름, 겹침, A 뒤, 첫날 앞으로 잘림) | `400 잘못된 입력: compareTo, compareDays`                                                                                       |
+| `scope=all`                                                        | `comparePeriod`·`compare`는 `null`(B 쿼리 검사는 함)                                                                            |
+| 던전 카드에 `stage`가 있음                                         | `mapStage`는 무시                                                                                                               |
+| `peers=grade`                                                      | 요청의 `compareArea`·`compareStage`는 무시하고 응답에는 `meArea`·`meStage`를 넣음                                               |
+| `to`·`compareTo`가 데이터에 없는 날짜                              | `400`                                                                                                                           |
+| 공유받은 화면 URL의 날짜가 데이터 범위 밖                          | 프론트가 `/catalog`의 날짜 범위로 먼저 맞춘 뒤 부른다                                                                           |
+| 이 몬스터가 나온 적 없는 장소                                      | 값이 0인 응답(`404` 아님)                                                                                                       |
+| 오류                                                               | Nest 기본 본문 `{ statusCode, message, error }`. 프론트는 그 카드에만 오류 표시                                                 |
 
 ### 캐시와 버전
 
 - **`dataVersion`**: `mart.data_version`의 `refreshedAt`, 메타 내용 해시, 계산 버전 상수 `CALC_VERSION`(또는 빌드 커밋)을 합쳐 만든 12자 소문자 hex 해시다(파일 모드는 파일 내용 해시 + 메타 파일 해시 + `CALC_VERSION`, 8장). 뜻 없는 값으로 다룬다. `mart.data_version`의 행 수(`rows`)·최대 시각(`maxStart`)은 내보내지 않는다. 계산 코드나 메타가 바뀌면 집계표가 같아도 버전이 바뀐다.
 - **요청마다 스냅샷 하나**: 요청이 시작될 때 `{ aggregator, dataVersion }`을 한 번 잡고, `v` 비교·캐시 키·계산·응답에 모두 이것을 쓴다(도중에 집계표가 교체돼도 섞이지 않게).
-- **서버 캐시 키**: **키 = (경로, 경로 매개변수, 계산 함수에 실제로 넘긴 인자 전부, `dataVersion`)**. 응답 값을 바꾸는 인자를 하나라도 빼면 다른 요청의 응답이 나간다. 경로마다 손으로 키를 만들지 말고, 계산 함수 인자 객체 하나를 만들어 그것을 키로도 쓰기를 권장한다. 기본값을 채우고 모르는 쿼리와 `v`는 뺀다. 아래 표에서 "기간" = 잘린 실제 `(from, to)`, "기간*" = `scope=all`이면 빼고 `period`면 넣는다.
+- **서버 캐시 키**: **키 = (경로, 경로 매개변수, 계산 함수에 실제로 넘긴 인자 전부, `dataVersion`)**. 응답 값을 바꾸는 인자를 하나라도 빼면 다른 요청의 응답이 나간다. 경로마다 손으로 키를 만들지 말고, 계산 함수 인자 객체 하나를 만들어 그것을 키로도 쓰기를 권장한다. 기본값을 채우고 모르는 쿼리와 `v`는 뺀다. 아래 표에서 "기간" = 잘린 실제 `(from, to)`, "기간*" = `scope=all`이면 빼고 `period`면 넣는다. "B*" = 비교 기간(`scope=all`이거나 비었으면 빈 값). 계산 함수 인자의 `compare`가 이것이다.
 
 | 경로                        | 키에 들어가는 값                                                                                               |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `/catalog`                  | 없음                                                                                                           |
 | `/overview`                 | 기간                                                                                                           |
-| `/overview/difficulty`      | 기간, 실제 비교 기간(잘린 `from`·`to`, 비었으면 빈 값)                                                         |
-| `/dungeons/{id}/trend`      | 기간, `stage` (`scope` 없음)                                                                                   |
-| `/dungeons/{id}/players`    | `scope`, 기간*                                                                                                 |
-| `/dungeons/{id}/flow`       | `scope`, 기간*, `stage`                                                                                        |
-| `/dungeons/{id}/deaths`     | `scope`, 기간*, `stage`, `mapStage`(`stage`가 없을 때만)                                                       |
-| `/dungeons/{id}/monsters`   | `scope`, 기간*, `stage`                                                                                        |
+| `/overview/difficulty`      | 기간, 비교 기간(비었으면 빈 값)                                                                                |
+| `/dungeons/{id}/trend`      | 기간, `stage` (`scope` 없음), B*                                                                               |
+| `/dungeons/{id}/players`    | `scope`, 기간*, B*                                                                                             |
+| `/dungeons/{id}/flow`       | `scope`, 기간*, `stage`, B*                                                                                    |
+| `/dungeons/{id}/deaths`     | `scope`, 기간*, `stage`, `mapStage`(`stage`가 없을 때만), B*                                                   |
+| `/dungeons/{id}/monsters`   | `scope`, 기간*, `stage`, B*                                                                                    |
 | `/monsters/{id}`            | 없음                                                                                                           |
-| `/monsters/{id}/outcomes`   | `scope`, **기간(늘 넣음)**, `area`·`stage`                                                                     |
+| `/monsters/{id}/outcomes`   | `scope`, **기간(늘 넣음)**, `area`·`stage`, B*                                                                 |
 | `/monsters/{id}/comparison` | `scope`, 기간*, `area`·`stage`, `peers`, 비교 장소(`peers=area`일 때만, 생략하면 `meArea`·`meStage`로 채운 값) |
-| `/monsters/{id}/readiness`  | `scope`, 기간*, `area`·`stage`, `by`                                                                           |
-| `/monsters/{id}/abilities`  | `scope`, 기간*, `area`·`stage`                                                                                 |
+| `/monsters/{id}/readiness`  | `scope`, 기간*, `area`·`stage`, `by`, B*                                                                       |
+| `/monsters/{id}/abilities`  | `scope`, 기간*, `area`·`stage`, B*                                                                             |
 
 - **캐시 크기**: 항목 수 상한과 함께 바이트 상한(예: JSON 길이 합 100MB)을 둔다. 화면 응답은 `QueryCacheService`(항목 5,000개 상한만 있음)와 따로 두거나 상한을 낮춰 쓴다. PR에 가장 큰 응답 크기와 계산 시간을 적는다.
 - **응답 헤더**: `v`가 현재 `dataVersion`과 같으면 `Cache-Control: private, max-age=31536000, immutable`과 `Vary: x-api-key`를 준다. `public`은 쓰지 않는다. `v`가 다르거나 없으면 `Cache-Control: no-store`를 주고, 응답의 `dataVersion`으로 프론트가 새 버전을 알게 한다. 2xx가 아닌 응답은 늘 `no-store`다. e2e 테스트로 확인한다.
@@ -353,6 +382,9 @@ GET /monsters/small_zombie/readiness?to=2026-11-16&days=7&area=forest&stage=3&by
 | `comparison`의 `peers=grade`     | `compareArea`·`compareStage`에 `meArea`·`meStage`를 넣는다                                             | `cmpPlace or mePlace`라 요청 값이 그대로 나옴                                         |
 | `comparison`의 못 바꾸는 장소 키 | 원래 키로 비교하고 응답의 장소(`meArea`·`meStage` 등)는 `null`(5장)                                    | `mePlace`·`cmpPlace`에 키를 그대로 씀                                                 |
 | 날짜·던전 키                     | ISO 날짜, `dungeonId`                                                                                  | `'MM/DD'`, 한글 이름                                                                  |
+| `overview/difficulty`의 `diff`   | A − B 절대 차(`view − cmp`, %p·초)                                                                     | 상대 % `(view − cmp) ÷ cmp × 100`, `cmp`가 0이면 `None`                               |
+| 비교 기간 기본값                 | A 바로 앞 같은 일수가 데이터 안에 다 있을 때만, 아니면 빈 B                                            | `prev_window`: 첫날 앞으로 잘린 B도 씀                                                |
+| 직접 고른 비교 기간              | 같은 일수, A 앞, 데이터 안만 받는다(아니면 `400`)                                                      | 어떤 끝 날짜·일수든 받음                                                              |
 
 - **이름 대응표**: 대조 테스트는 기준 구현 결과의 이름을 아래처럼 바꾼 뒤 비교한다. `kpi` → `outcomes.summary`, `m78` → `outcomes.daily`, `m910` → `outcomes.duration`, `m11` → `outcomes.unkilledEnd`, `m2` → `comparison`(`mePlace` → `meArea`·`meStage`), `m345` → `readiness`, `m6` → `abilities.rows`, `diff` → `overview/difficulty`(`'던전 전체'` → `all`), `recent` → `dungeons/…/trend`, `polar` → `deaths.map`(`layers`는 층 번호 0·1·2 순서의 배열), `monTable` → `dungeons/…/monsters.rows`, `monInfo`·`codex`·`reward`·`places` → `/monsters/{monsterId}`(`tier` → `grade`, `reward.items` → `drops`). 던전 한글 키는 `dungeonId`로 바꾼다. 쿼리 이름은 `group` → `peers`(`place` → `area`), `dim` → `by`, `cmpPlace` → `compareArea`·`compareStage`, `polarStage` → `mapStage`.
 - `totals`의 네 숫자는 서버가 읽은 집계표의 전체 합계와도 같아야 한다(같은 데이터 기준). 다르면 `확인 필요`로 보고한다.
