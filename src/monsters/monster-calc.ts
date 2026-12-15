@@ -483,7 +483,8 @@ export const buildMonsterReadiness = (
       const g = band(b);
       const enc = g.n('enc');
       const people = g.distinct('pl');
-      // Too few players to show a count (SCREEN_API_GUIDE.md 7장, period.py shows it).
+      // Too few players to show a count: a sample marker (`low`), not masking, so the band's
+      // other values stay (SCREEN_API_GUIDE.md 5장·7장; period.py shows the count).
       const players = people >= MIN_BAND_PLAYERS ? people : null;
       return {
         band: b,

@@ -173,6 +173,7 @@
   - `metrics.*`: 비교 대상이 없거나 이 몬스터 값이 없으면 `null`.
 - `readiness`(`m345`): `{ by, bands: [{ band, enc, encPerDay, players, death100, killRate, dur, low }], overall }`. 쿼리 `by` = `weapon`(기본) \| `level` \| `armor` = 기준 구현 `dim`(`wi`·`lb`·`at`). `overall`은 카드 `scope`의 기간(카드 안 다른 값과 같은 기간)으로 계산한다.
   - `players`(서로 다른 플레이어 수)가 5명 미만이면 `players: null`, `low: true`로 준다(교전 0인 칸도 `null`). 교전 30회 미만이라서 `low`인 것과는 별개 조건이다(둘 중 하나면 `low`).
+  - 이 규칙은 **표본 표시용**이다. 몇 명 안 되는 플레이어의 결과라는 것을 흐리게 보이게 하려는 것이고, 소수 플레이어 보호(값 가림)가 목적이 아니다. 그래서 같은 칸의 `enc`·`encPerDay`·`death100`·`killRate`·`dur`는 그대로 준다. 이 값들은 칸 전체의 합·비율·중앙값이고 플레이어를 가리키는 값(지갑 주소 등)이 없으며, 기준 구현도 사람 수와 함께 그대로 보인다. 소수 플레이어 보호가 필요해지면 같은 칸 값도 함께 가려야 한다(`확인 필요`, #38).
 - `abilities`(`m6`): `{ rows: [{ ability, name, kind, use, useShare, dmgShare, hitRate, pct, pct1, hit, multiShare, evPerHit, bench: { n, same, hitRate, pct } }] }`
 
 ### 배열 칸 순서
