@@ -68,6 +68,21 @@ current() { cat .deployed-image 2> /dev/null || true; }
 
 valid_image() { [[ "$1" =~ $IMAGE_RE ]]; }
 
+# Records `$1` (the image that was running) as the one --rollback goes back to. A record that
+# fails IMAGE_RE (an older format, a hand edit) is not carried over: the stale .previous-image is
+# removed so --rollback reports "no record" instead of going back two deploys. Empty `$1` (no
+# .deployed-image) also leaves no record.
+remember_previous() {
+  if [ -z "$1" ]; then
+    rm -f .previous-image
+  elif valid_image "$1"; then
+    printf '%s\n' "$1" > .previous-image
+  else
+    rm -f .previous-image
+    log ".deployed-image 형식이 이미지 규칙과 달라 직전 이미지로 기록하지 않음(--rollback 불가)"
+  fi
+}
+
 # Saves the last container logs to a file only the VM user can read and prints its path.
 # Never fatal: it runs right before a rollback, and under `set -e` a failed save (log folder not
 # writable, disk full) would otherwise end the script and skip that rollback.
@@ -91,7 +106,7 @@ if [ "${1:-}" = "--rollback" ]; then
     save_logs
     fail "이전 이미지도 healthy가 되지 않음"
   fi
-  current > .previous-image
+  remember_previous "$(current)"
   printf '%s\n' "$previous" > .deployed-image
   log "되돌리기 완료"
   exit 0
@@ -122,16 +137,17 @@ before=$(current)
 log "새 이미지로 시작하고 healthy까지 기다림 (최대 ${WAIT_SECONDS}초)"
 if ! start "$image"; then
   save_logs
-  if [ -n "$before" ] && valid_image "$before"; then
-    log "직전 이미지로 되돌림: ${before##*:}"
-    start "$before" || fail "직전 이미지도 healthy가 되지 않음"
-    fail "새 이미지가 healthy가 되지 않아 직전 이미지로 되돌렸음"
-  fi
-  fail "새 이미지가 healthy가 되지 않음 (되돌릴 직전 이미지 기록 없음)"
+  [ -n "$before" ] || fail "새 이미지가 healthy가 되지 않음 (되돌릴 직전 이미지 기록 없음)"
+  # The record exists but is not an image this script accepts: say so rather than "no record".
+  valid_image "$before" ||
+    fail "새 이미지가 healthy가 되지 않음 (.deployed-image 형식이 이미지 규칙과 달라 되돌리지 않음)"
+  log "직전 이미지로 되돌림: ${before##*:}"
+  start "$before" || fail "직전 이미지도 healthy가 되지 않음"
+  fail "새 이미지가 healthy가 되지 않아 직전 이미지로 되돌렸음"
 fi
 
 if [ -n "$before" ] && [ "$before" != "$image" ]; then
-  printf '%s\n' "$before" > .previous-image
+  remember_previous "$before"
 fi
 printf '%s\n' "$image" > .deployed-image
 
