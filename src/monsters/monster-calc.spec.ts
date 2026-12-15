@@ -445,22 +445,46 @@ describe('몬스터 카드의 비교 기간 B = B 날짜로 부른 결과', () =
           expect(result.compare).toBeNull();
           return;
         }
-        const other = new Map(
-          service.abilities(query.monster, asView).rows.map((row) => [row.ability, row]),
-        );
+        const otherRows = service.abilities(query.monster, asView).rows;
+        const other = new Map(otherRows.map((row) => [row.ability, row]));
         const rows = result.compare?.rows ?? [];
         expect(rows.map((r) => r.ability)).toEqual(result.rows.map((r) => r.ability));
-        rows.forEach((row) => {
+        rows.forEach((row, i) => {
           const seen = other.get(row.ability);
           if (seen) {
             expect(row).toEqual(seen);
-          } else {
-            expect(row).toMatchObject({ use: 0, hit: 0, hitRate: null, pct: null });
+            return;
+          }
+          // Not used in B: zeros and nulls, the view row's name and kind, B's bench of that kind.
+          const a = result.rows[i];
+          expect(row).toMatchObject({
+            name: a?.name,
+            kind: a?.kind,
+            use: 0,
+            useShare: otherRows.some((r) => r.use > 0) ? 0 : null,
+            hitRate: null,
+            pct: null,
+            pct1: null,
+            hit: 0,
+            multiShare: null,
+            evPerHit: null,
+          });
+          const sameKind = otherRows.find((r) => r.kind === row.kind);
+          if (sameKind) {
+            expect(row.bench).toEqual(sameKind.bench);
           }
         });
       });
     },
   );
+
+  it('A 공격이 B에 없으면 0과 null 행으로 남는다(대조 데이터에 그런 사례가 있다)', () => {
+    const missing = withB.some(({ query, q }) => {
+      const { rows, compare } = service.abilities(query.monster, q);
+      return (compare?.rows ?? []).some((row, i) => row.use === 0 && (rows[i]?.use ?? 0) > 0);
+    });
+    expect(missing).toBe(true);
+  });
 
   it('scope=all이면 compare는 null', () => {
     const q: MonsterCardQueryDto = { to: '2026-11-20', days: 7, scope: 'all' };

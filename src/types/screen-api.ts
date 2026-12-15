@@ -600,7 +600,8 @@ export interface MonsterAbilityRow {
 export interface MonsterAbilitiesCompare {
   /**
    * One per row of the view, in the same order (matched by `ability`), with B's own `bench`. An
-   * ability not used in B has `use: 0` and null rates.
+   * ability not used in B has `use: 0`, `hit: 0` and null `hitRate`·`pct`·`pct1`·`multiShare`·
+   * `evPerHit`; its `useShare`·`dmgShare` are shares of B's totals (0, or null when B has none).
    */
   rows: MonsterAbilityRow[];
 }

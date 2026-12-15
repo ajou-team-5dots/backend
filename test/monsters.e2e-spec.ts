@@ -385,10 +385,14 @@ describe('GET /monsters/{monsterId}[/…] (e2e)', () => {
       await get('/monsters/small_zombie/abilities?to=2026-11-01&days=1').expect(200)
     ).body as MonsterAbilitiesResponse;
     expect([abilities.comparePeriod, abilities.compare]).toEqual([null, null]);
-    // A = 11/02 against B = 11/01: one B row per A row (A has none here).
+    // A = 11/02 (no attacks) against B = 11/01: B's rows follow A's, so there are none. The
+    // fixture's attacks are all on 11/01; matching B rows to A rows is checked with the reference
+    // data in src/monsters/monster-calc.spec.ts.
     const later = (await get('/monsters/small_zombie/abilities?to=2026-11-02&days=1').expect(200))
       .body as MonsterAbilitiesResponse;
-    expect(later.compare?.rows).toHaveLength(later.rows.length);
+    expect(later.rows).toEqual([]);
+    expect(later.comparePeriod).toEqual({ from: '2026-11-01', to: '2026-11-01', days: 1 });
+    expect(later.compare).toEqual({ rows: [] });
 
     // comparison takes no B: the keys are dropped like any unknown query.
     const { body } = await get(`/monsters/small_zombie/comparison?${PERIOD}`).expect(200);

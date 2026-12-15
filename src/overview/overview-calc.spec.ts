@@ -79,6 +79,21 @@ const absoluteDiff = (cells: unknown): unknown =>
       { ...cell, diff: cell.view !== null && cell.cmp !== null ? r4(cell.view - cell.cmp) : null },
     ]),
   );
+/**
+ * A default compare period cut at the first day: period.py `prev_window` uses the cut days, the API
+ * gives an empty B (7장). The view's values stay; the compare side is empty.
+ */
+const emptyCompare = (cells: unknown): unknown =>
+  Object.fromEntries(
+    Object.entries(cells as Record<string, RefCell & { nView: number }>).map(([metric, cell]) => [
+      metric,
+      { ...cell, cmp: null, nCmp: 0, diff: null, low: true },
+    ]),
+  );
+const cutCompare = ({ query, home }: ReferenceCase): boolean =>
+  query.compareTo === undefined &&
+  home.diff.cmp !== null &&
+  (home.diff.cmp as { days: number }).days < query.days;
 const byId = (kinds: Record<string, unknown>): Record<string, unknown> =>
   Object.fromEntries(DUNGEONS.map(({ id, name }) => [id, kinds[name]]));
 
@@ -113,14 +128,15 @@ describe('메인 화면 계산 (기준 구현 period.py home과 대조)', () => 
 
     it('GET /overview/difficulty', () => {
       const result = service.difficulty(query);
+      const cut = cutCompare({ query, home });
       expectClose(
         { period: result.period, compare: result.compare, rows: result.rows },
         {
           period: isoPeriod(home.diff.view),
-          compare: isoPeriod(home.diff.cmp),
+          compare: cut ? null : isoPeriod(home.diff.cmp),
           rows: home.diff.rows.map(({ scope, cells }) => ({
             scope: DUNGEONS.find(({ name }) => name === scope)?.id ?? 'all',
-            cells: absoluteDiff(cells),
+            cells: cut ? emptyCompare(cells) : absoluteDiff(cells),
           })),
         },
         'difficulty',
@@ -136,7 +152,7 @@ describe('메인 화면 계산 (기준 구현 period.py home과 대조)', () => 
     expect(buildOverview(s, { view: dayWindow(9, 7) }).trend.events).toEqual([]);
   });
 
-  it('대조 사례에 잘린 기간·빈 비교 기간·직접 고른 비교 기간이 모두 있다', () => {
+  it('대조 사례에 잘린 기간·빈 비교 기간·잘린 기본 비교 기간·직접 고른 비교 기간이 모두 있다', () => {
     const kinds = reference.cases.map(({ query, home }) => ({
       cut: (home.period as { days: number }).days < query.days,
       emptyCompare: home.diff.cmp === null,
@@ -145,5 +161,6 @@ describe('메인 화면 계산 (기준 구현 period.py home과 대조)', () => 
     expect(kinds.some((k) => k.cut)).toBe(true);
     expect(kinds.some((k) => k.emptyCompare)).toBe(true);
     expect(kinds.some((k) => k.chosen)).toBe(true);
+    expect(reference.cases.some(cutCompare)).toBe(true);
   });
 });

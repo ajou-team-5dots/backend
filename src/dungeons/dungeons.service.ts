@@ -44,6 +44,16 @@ interface PeriodQuery extends CompareQuery {
   days: number;
 }
 
+interface CardQuery extends PeriodQuery {
+  scope: Scope;
+}
+
+interface Periods {
+  view: DayRange;
+  /** undefined = an empty B. */
+  compare: DayRange | undefined;
+}
+
 /**
  * The view, from `to` (must be a day with data) and `days`, and the compare period B
  * (resolveCompare: a B that breaks the rules is a 400).
@@ -51,7 +61,7 @@ interface PeriodQuery extends CompareQuery {
 const periodsOf = (
   snapshot: DailySnapshot,
   { to, days, compareTo, compareDays }: PeriodQuery,
-): { view: DayRange; compare: DayRange | undefined } => {
+): Periods => {
   const end = dayIndexOf(snapshot, 'to', to);
   return {
     view: dayWindow(end, days),
@@ -113,11 +123,7 @@ export class DungeonsService {
    * The dungeon, the card's days and B. `to` and B are checked against the data even for
    * `scope=all`, so a bad date is a 400 whatever the scope; `scope=all` is never compared.
    */
-  private card(
-    snapshot: DailySnapshot,
-    dungeonId: string,
-    query: PeriodQuery & { scope: Scope },
-  ): DungeonCardArgs {
+  private card(snapshot: DailySnapshot, dungeonId: string, query: CardQuery): DungeonCardArgs {
     const dungeon = dungeonOf(dungeonId);
     const { view, compare } = periodsOf(snapshot, query);
     const all = query.scope === 'all';

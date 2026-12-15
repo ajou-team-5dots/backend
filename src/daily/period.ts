@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 
 import type { DayRange } from '../lib/range-agg/index.js';
-import type { Period } from '../types/screen-api.js';
+import type { Compared, Period } from '../types/screen-api.js';
 
 import type { DailySnapshot } from './daily-snapshot.js';
 
@@ -81,7 +81,7 @@ export const compareFields = <T>(
   days: readonly string[],
   range: DayRange | undefined,
   build: (range: DayRange) => T,
-): { comparePeriod: Period | null; compare: T | null } =>
+): Compared<T> =>
   range === undefined
     ? { comparePeriod: null, compare: null }
     : { comparePeriod: periodOf(days, range), compare: build(range) };

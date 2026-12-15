@@ -554,6 +554,13 @@ export const buildMonsterReadiness = (
   };
 };
 
+interface AbilityTable {
+  /** This monster's abilities, in the reference's order. */
+  groups: Group[];
+  /** The row of one ability from its group (EMPTY_GROUP when not used in these days). */
+  rowOf: (ability: string, g: Group) => MonsterAbilityRow;
+}
+
 /**
  * This monster's abilities over `days` (in the reference's order) and the row of one of them,
  * with the bench of that period (medians over same-grade monsters' abilities). An ability not
@@ -563,7 +570,7 @@ const abilityTable = (
   snapshot: DailySnapshot,
   { monster, place }: Pick<MonsterCardArgs, 'monster' | 'place'>,
   days: DayRange,
-): { groups: Group[]; rowOf: (ability: string, g: Group) => MonsterAbilityRow } => {
+): AbilityTable => {
   const { aggregator, meta } = snapshot;
   const groups = aggregator.agg({
     table: 'atk',

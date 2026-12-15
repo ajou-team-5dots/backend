@@ -146,16 +146,16 @@
 - 증감은 **A − B**로 통일한다. 비율 지표는 %p, 처치 시간은 초처럼 그 지표의 단위다. 던전·몬스터 카드는 A·B 값만 주고 증감은 프론트가 뺀다. `/overview/difficulty`는 칸마다 `diff`(A − B)를 준다.
 - 일별 카드(던전 `trend`, 몬스터 `outcomes.daily`)는 **Day N으로 맞춘다.** `compare`의 일별 배열은 B 자기 날짜만(`B 일수`칸, 7일로 늘리지 않음) 담고, B의 Day 1은 첫 칸이다. A의 Day 1은 `viewFrom`이다(A 축은 지금처럼 7일 이상으로 늘어날 수 있다).
 
-| 경로                       | `compare`                                                                                                                                                                        |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/dungeons/{id}/trend`     | `{ days[], enc[], runs[], death[], deathN[], events[] }`: B 날짜만                                                                                                               |
-| `/dungeons/{id}/players`   | `{ level, armor }`                                                                                                                                                               |
-| `/dungeons/{id}/flow`      | `{ runType, encPerRun, sankey, toFirst, toNext }` (`sankey`도 같이 준다. 화면은 지금 A만 쓴다)                                                                                   |
-| `/dungeons/{id}/deaths`    | `{ deathRuns, map }`. **B 지도의 단계는 A의 `map.stage`로 고정**(B만 보고 고르면 단계가 달라질 수 있다)                                                                          |
-| `/dungeons/{id}/monsters`  | `{ rows: [{ monster, encPerDay, death100, ttk, hp, level, low }] }`. **A의 `rows`와 같은 순서·길이**로 몬스터 id에 맞춘다. B에 없으면 `encPerDay: 0`, 나머지 `null`, `low: true` |
-| `/monsters/{id}/outcomes`  | `{ daily, duration, unkilledEnd }`. `summary`(KPI)는 A만. `daily`는 B 날짜만(`viewFrom` = B 첫날)                                                                                |
-| `/monsters/{id}/readiness` | `{ bands }`. 참조선 `overall`은 A만                                                                                                                                              |
-| `/monsters/{id}/abilities` | `{ rows }`. **A의 `rows`와 같은 순서·길이**로 공격 id에 맞춘다. `bench`(동등급 중앙값)는 B 기간으로 따로 계산한다. B에 쓰지 않은 공격은 `use: 0`, 비율 `null`                    |
+| 경로                       | `compare`                                                                                                                                                                                                                                                                                  |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/dungeons/{id}/trend`     | `{ days[], enc[], runs[], death[], deathN[], events[] }`: B 날짜만                                                                                                                                                                                                                         |
+| `/dungeons/{id}/players`   | `{ level, armor }`                                                                                                                                                                                                                                                                         |
+| `/dungeons/{id}/flow`      | `{ runType, encPerRun, sankey, toFirst, toNext }` (`sankey`도 같이 준다. 화면은 지금 A만 쓴다)                                                                                                                                                                                             |
+| `/dungeons/{id}/deaths`    | `{ deathRuns, map }`. **B 지도의 단계는 A의 `map.stage`로 고정**(B만 보고 고르면 단계가 달라질 수 있다)                                                                                                                                                                                    |
+| `/dungeons/{id}/monsters`  | `{ rows: [{ monster, encPerDay, death100, ttk, hp, level, low }] }`. **A의 `rows`와 같은 순서·길이**로 몬스터 id에 맞춘다. B에 없으면 `encPerDay: 0`, 나머지 `null`, `low: true`                                                                                                           |
+| `/monsters/{id}/outcomes`  | `{ daily, duration, unkilledEnd }`. `summary`(KPI)는 A만. `daily`는 B 날짜만(`viewFrom` = B 첫날)                                                                                                                                                                                          |
+| `/monsters/{id}/readiness` | `{ bands }`. 참조선 `overall`은 A만                                                                                                                                                                                                                                                        |
+| `/monsters/{id}/abilities` | `{ rows }`. **A의 `rows`와 같은 순서·길이**로 공격 id에 맞춘다. `bench`(동등급 중앙값)는 B 기간으로 따로 계산한다. B에 쓰지 않은 공격은 `use: 0`·`hit: 0`, `hitRate`·`pct`·`pct1`·`multiShare`·`evPerHit`는 `null`, `useShare`·`dmgShare`는 B 합계에 대한 비중(B에 아무것도 없으면 `null`) |
 
 ### 경로별 쿼리·응답
 

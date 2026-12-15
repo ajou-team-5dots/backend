@@ -372,7 +372,7 @@ describe('던전 카드의 비교 기간 B = B 날짜로 부른 결과', () => {
     },
   );
 
-  it('B가 A에 없는 몬스터를 만나도 행은 A 기준이다', () => {
+  it('A 행의 몬스터가 B에 없으면 그 행은 0과 null(low)로 남는다', () => {
     const cases = withB.map((c) => service.monsters(c.id, { ...c, scope: 'period' }));
     const missing = cases.some(
       (r) => r.compare?.rows.some((row) => row.encPerDay === 0 && row.low) ?? false,
