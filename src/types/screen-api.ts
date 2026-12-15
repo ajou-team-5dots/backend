@@ -449,7 +449,8 @@ export interface MonsterComparisonResponse {
   compareStage: number | null;
   /**
    * Where this monster's values come from: the place asked for, or for every place the dungeon
-   * stage with the most encounters. null when it has none.
+   * stage with the most encounters. null when it has none or its key has no API shape
+   * (SCREEN_API_GUIDE.md 5장).
    */
   meArea: Area | null;
   meStage: number | null;
