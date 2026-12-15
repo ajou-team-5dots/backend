@@ -386,12 +386,12 @@ describe('던전 카드의 비교 기간 B = B 날짜로 부른 결과', () => {
     expect(result.compare).toBeNull();
   });
 
-  it('규칙을 어긴 B는 400', () => {
+  it.each(['period', 'all'] as const)('규칙을 어긴 B는 scope=%s여도 400', (scope) => {
     expect(() =>
       service.flow('forest', {
         to: '2026-11-20',
         days: 7,
-        scope: 'period',
+        scope,
         compareTo: '2026-11-15',
         compareDays: 7,
       }),

@@ -7,9 +7,12 @@ import type { RawRow } from '../daily/daily-source.js';
 import { buildSnapshot, type DailySnapshot } from '../daily/daily-snapshot.js';
 import type { DailyStore } from '../daily/daily-store.service.js';
 import { placeToArea } from '../daily/places.js';
+import { rate, sum } from '../daily/values.js';
+import { EMPTY_GROUP } from '../lib/range-agg/index.js';
 import type { DungeonId, MonsterPlace, Peers, ReadinessBy, Scope } from '../types/screen-api.js';
 
 import type { MonsterCardQueryDto } from './dto/monster-query.dto.js';
+import { abilityTable } from './monster-calc.js';
 import { MonstersService } from './monsters.service.js';
 
 /**
@@ -447,6 +450,19 @@ describe('몬스터 카드의 비교 기간 B = B 날짜로 부른 결과', () =
         }
         const otherRows = service.abilities(query.monster, asView).rows;
         const other = new Map(otherRows.map((row) => [row.ability, row]));
+        // B's own table: its totals and bench, for the rows not used in B.
+        const bTable = abilityTable(
+          s,
+          {
+            monster: query.monster,
+            place:
+              q.area !== undefined && q.stage !== undefined
+                ? { area: q.area, stage: q.stage }
+                : undefined,
+          },
+          { lo: s.dayIndex.get(b.from) ?? -1, hi: s.dayIndex.get(b.to) ?? -1 },
+        );
+        const totalDmg = sum(bTable.groups.map((g) => g.n('dmg')));
         const rows = result.compare?.rows ?? [];
         expect(rows.map((r) => r.ability)).toEqual(result.rows.map((r) => r.ability));
         rows.forEach((row, i) => {
@@ -469,6 +485,11 @@ describe('몬스터 카드의 비교 기간 B = B 날짜로 부른 결과', () =
             multiShare: null,
             evPerHit: null,
           });
+          // Damage without a cast still counts: the share is of B's whole damage.
+          const g = bTable.groups.find((x) => x.key('ability') === row.ability);
+          expect(row.dmgShare).toBe(rate(g?.n('dmg') ?? 0, totalDmg));
+          // B's bench of that kind, not the view's.
+          expect(row.bench).toEqual(bTable.rowOf(row.ability, EMPTY_GROUP).bench);
           const sameKind = otherRows.find((r) => r.kind === row.kind);
           if (sameKind) {
             expect(row.bench).toEqual(sameKind.bench);

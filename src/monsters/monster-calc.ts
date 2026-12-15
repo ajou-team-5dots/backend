@@ -566,7 +566,8 @@ interface AbilityTable {
  * with the bench of that period (medians over same-grade monsters' abilities). An ability not
  * used in these days gives a row of zeros and nulls.
  */
-const abilityTable = (
+// Exported for the spec, which checks the bench and shares of a B row against it.
+export const abilityTable = (
   snapshot: DailySnapshot,
   { monster, place }: Pick<MonsterCardArgs, 'monster' | 'place'>,
   days: DayRange,

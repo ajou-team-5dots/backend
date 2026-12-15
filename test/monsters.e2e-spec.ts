@@ -420,6 +420,12 @@ describe('GET /monsters/{monsterId}[/…] (e2e)', () => {
             `/monsters/small_zombie/${card}?to=2026-11-03&days=1&compareDays=1`,
             'compareTo, compareDays',
           ),
+        () =>
+          expectBadInput(
+            `/monsters/small_zombie/${card}?to=2026-11-03&days=1&compareTo=2026-10-31&compareDays=1`,
+            'compareTo',
+            '2026-10-31',
+          ),
       ])
       .reduce(async (prev, check) => {
         await prev;
