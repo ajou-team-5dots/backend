@@ -59,7 +59,7 @@ nano /opt/backend/.env   # 키를 적는다
 - 이미 배포한 VM은 다음 배포 전에 `/opt/backend/.env`에 `REVALIDATE_TOKEN`을 더하고, `PRECOMPUTED_DIR`·`NODE_ENV`·`PORT` 줄은 지운다
 - `.env` 값은 적힌 그대로 쓰인다(`$`가 들어 있어도 변수로 풀리지 않는다). 따옴표로 감싸지 않는다
 - 값은 **팀 비밀번호 관리자**에서 받는다. 메신저·Notion·GitHub(Secrets 포함)에 두지 않는다
-- 파일 주인은 `docker compose`를 실행하는 사용자다. `docker compose`는 `env_file`을 실행한 사용자 권한으로 읽으므로, root 소유 600이면 `open /opt/backend/.env: permission denied`로 실패한다. 위 `chown`으로 소유자만 바꾸고 권한은 600을 유지한다
+- 파일 주인은 `docker compose`를 실행하는 사용자다. `docker compose`는 `env_file`을 실행한 사용자 권한으로 읽으므로, root 소유 600이면 `open /opt/backend/.env: permission denied`로 실패한다. 위 `chown`으로 소유자만 바꾸고 권한은 600을 유지한다. 배포 스크립트는 이 소유자를 먼저 확인해, 다른 사용자 소유면 compose까지 가지 않고 멈춘다(4절)
 - Ghostty 같은 터미널에서 접속해 `nano`가 `Error opening terminal`로 열리지 않으면 `TERM=xterm-256color nano /opt/backend/.env`로 연다(root 소유 파일이면 `sudo TERM=xterm-256color nano /opt/backend/.env`)
 - 배포는 이 파일을 건드리지 않는다. 값을 바꾸면 파일을 고치고 `/opt/backend/compose`에서 `docker compose up -d --no-build`로 다시 띄운다(`restart`는 `env_file` 변경을 반영하지 않는다)
 
@@ -166,7 +166,7 @@ services:
 
 `bash deploy-remote.sh [--login <user>] <image>` 순서:
 
-1. `/opt/backend/compose/.deploy.lock`으로 VM 내 동시 배포를 막고, `/opt/backend/.env`가 없거나 권한이 `600`이 아니면 중단한다(`.env`는 건드리지 않는다). 이미지 인자와 `--login` 사용자 이름은 형식을 검사해, 맞지 않으면 아무것도 바꾸지 않고 끝난다
+1. `/opt/backend/compose/.deploy.lock`으로 VM 내 동시 배포를 막고, `/opt/backend/.env`가 없거나, 스크립트를 실행하는 사용자 소유가 아니거나, 그룹·기타 사용자 권한이 하나라도 있거나, 소유자가 읽을 수 없으면 중단한다(`600`과 더 엄격한 `400`은 통과. `.env`는 건드리지 않는다). 이미지 인자와 `--login` 사용자 이름은 형식을 검사해, 맞지 않으면 아무것도 바꾸지 않고 끝난다
 2. `--login`이 있으면 표준 입력으로 받은 토큰으로 `ghcr.io`에 로그인하고(종료 시 자동 로그아웃), 이미지를 `docker pull`한다(실패하면 서비스는 그대로 두고 끝난다)
 3. `compose/.env`에 `APP_IMAGE`를 쓰고 `docker compose up -d --no-build --wait`로 컨테이너를 띄운다(compose healthcheck = 컨테이너 안 `/health`, 시작 중 2초마다 확인, 최대 120초)
    - `/health`는 서버가 ClickHouse의 `mart.daily_*` 9개와 `mart.meta_*` 6개를 메모리에 다 읽은 뒤에만 200이고, 그 전에는 `503`(`Retry-After: 10`)이다. 그래서 읽기가 120초 안에 끝나야 배포가 통과한다(읽는 시간은 `pnpm test:db`가 출력하는 `읽기 …ms`로 확인. 운영 VM 기준 시간은 `확인 필요`). 첫 읽기 전에는 실패해도 10초마다 다시 읽는다. 이미 읽은 데이터로 응답하는 중에 새 버전 읽기가 실패하면, 그 같은 버전은 10초·20초·40초…처럼 간격을 두 배씩 늘려(최대 30분) 다시 읽는다(`data_version` 확인은 1분마다 그대로, 새 버전이 나오면 바로 읽는다)

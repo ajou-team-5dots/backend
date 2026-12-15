@@ -40,9 +40,16 @@ cd "$DIR"
 exec 9> "$DIR/.deploy.lock"
 flock -n 9 || fail "다른 배포가 진행 중"
 [ -f "$ENV_FILE" ] || fail "$ENV_FILE 없음 (DEPLOY.md 2절)"
-# Secrets: only the user running compose may read them (DEPLOY.md 2절).
-env_mode=$(stat -c '%a' "$ENV_FILE")
-[ "$env_mode" = 600 ] || fail "$ENV_FILE 권한이 600이 아님(지금 $env_mode): chmod 600 $ENV_FILE"
+# Secrets: only the user running compose may read them (DEPLOY.md 2절). Any mode without group or
+# other bits passes (600, or the stricter 400). The owner must be this user: compose reads env_file
+# with the caller's rights, so a root-owned 600 file would pass here and fail later in compose.
+# The owner is compared by uid and never printed (Actions logs are public).
+read -r env_mode env_uid <<< "$(stat -c '%a %u' "$ENV_FILE")"
+[ "$env_uid" = "$(id -u)" ] ||
+  fail "$ENV_FILE 소유자가 배포를 실행하는 사용자가 아님: sudo chown \"\$USER\" $ENV_FILE"
+(((8#$env_mode & 8#077) == 0)) ||
+  fail "$ENV_FILE 에 그룹·기타 권한이 있음(지금 $env_mode): chmod 600 $ENV_FILE"
+[ -r "$ENV_FILE" ] || fail "$ENV_FILE 을 읽을 수 없음(지금 $env_mode): chmod 600 $ENV_FILE"
 [ -f compose.yaml ] || fail "compose.yaml 없음"
 # Every `docker compose` call below runs here without -f, so compose also merges a VM-only
 # compose.override.yaml when one exists (mounts, port tweaks). Deploys copy compose.yaml only and
