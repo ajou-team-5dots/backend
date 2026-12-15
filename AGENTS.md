@@ -55,7 +55,7 @@ src/precomputed/            미리 계산 JSON. PrecomputedService.read(name)
 src/daily/                  화면용 집계표(mart.daily_* 9개 + mart.meta_* 6개)를 메모리에. DailyStore.current() (요청마다 한 번)
 src/common/                 ZodValidationPipe 등 공용 부품, 기준값 criteria.ts
 src/types/                  응답 타입 (frontend가 복사해 쓴다. 기준은 여기)
-src/<기능>/                 기능 하나 = 모듈 하나 (예: health/, encounters/)
+src/<기능>/                 기능 하나 = 모듈 하나 (예: health/, monsters/)
   <기능>.module.ts
   <기능>.controller.ts      HTTP 입출력만. 계산하지 않는다
   <기능>.service.ts         계산과 데이터 접근

@@ -36,14 +36,14 @@ gh issue edit <번호> --add-assignee @me
 
 ```bash
 git switch dev && git pull
-git switch -c feat/12-encounter-summary
+git switch -c feat/12-monster-summary
 ```
 
 ## 3. PR
 
 ```bash
 cp .github/PULL_REQUEST_TEMPLATE.md /tmp/pr.md   # 채워 넣기
-gh pr create --title "feat(encounters): 몬스터별 교전 요약 API 추가" \
+gh pr create --title "feat(monsters): 몬스터별 교전 요약 API 추가" \
   --base dev --body-file /tmp/pr.md --assignee @me --label feature
 ```
 
@@ -79,6 +79,8 @@ gh pr create --base main --head dev --title "chore(release): 2026-10-20 배포" 
 
 ## 6. 예시
 
+아래는 작성법을 보여 주는 가상 작업이다. `GET /monsters/{monsterId}/summary`는 실제로 없다. 실제 화면 API 목록은 [SCREEN_API_GUIDE.md](SCREEN_API_GUIDE.md)가 기준이다.
+
 <details>
 <summary>기능 이슈 예시</summary>
 
@@ -93,8 +95,8 @@ gh pr create --base main --head dev --title "chore(release): 2026-10-20 배포" 
 
 ### 작업 내용
 
-- `encounters` 모듈 추가 (controller, service)
-- `GET /encounters/summary?monster=<id>` 엔드포인트
+- `monsters` 모듈에 요약 엔드포인트 추가 (controller, service)
+- `GET /monsters/{monsterId}/summary` 엔드포인트
 
 ### 완료 조건
 
@@ -127,17 +129,17 @@ Closes #12
 
 ## 변경 내용
 
-- `src/encounters/` 모듈 추가
-- `test/encounters.e2e-spec.ts` 추가
+- `src/monsters/`에 요약 엔드포인트 추가
+- `test/monsters.e2e-spec.ts`에 요약 경우 추가
 
 ## 변경 이유
 
-기초 표 `encounters`만 읽어 원시 `game_events` 조회를 피했다.
+`DailyStore.current()`가 메모리에 올려 둔 `mart.daily_*` 집계표에서 계산해 원시 `game_events` 조회를 피했다.
 
 ## 확인 방법
 
 1. `pnpm start:dev`
-2. `GET /encounters/summary?monster=small_zombie` 응답 확인
+2. `x-api-key` 헤더를 붙여 `GET /monsters/small_zombie/summary` 응답 확인
 
 ## 요청/응답 예시
 
