@@ -7,8 +7,9 @@ import { DAILY_TABLE_NAMES, DAILY_TABLE_SPECS, type DailyTableName } from './dai
 const quote = (column: string): string => `\`${column}\``;
 
 /**
- * The codex settings the API answers with (MonsterCodex). The view has 16 more columns (names,
- * page links, images); reading only these keeps them out of memory and out of any later response.
+ * The codex settings the API answers with (MonsterCodex). mart.meta_codex has `monster` and 16
+ * values; the other 9 (names, rank and tier, family and role ids, locations, page links, images)
+ * are left unread, which keeps them out of memory and out of any later response.
  */
 export const CODEX_COLUMNS = [
   'maxHp',
@@ -22,7 +23,9 @@ export const CODEX_COLUMNS = [
 
 /**
  * SELECT for one daily table. Columns are named one by one from DAILY_TABLE_SPECS (no SELECT *),
- * and nothing here comes from a request, so there is no value to bind.
+ * and nothing here comes from a request, so there is no value to bind. No ORDER BY: range-agg
+ * ranks the rows by (day, keys) itself, so `ordered` breaks ties the same way whatever order the
+ * rows come in.
  */
 export const dailyTableSql = (name: DailyTableName): string => {
   const spec = DAILY_TABLE_SPECS[name];

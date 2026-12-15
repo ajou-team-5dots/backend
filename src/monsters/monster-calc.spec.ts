@@ -7,9 +7,12 @@ import type { RawRow } from '../daily/daily-source.js';
 import { buildSnapshot, type DailySnapshot } from '../daily/daily-snapshot.js';
 import type { DailyStore } from '../daily/daily-store.service.js';
 import { placeToArea } from '../daily/places.js';
+import { rate, sum } from '../daily/values.js';
+import { EMPTY_GROUP } from '../lib/range-agg/index.js';
 import type { DungeonId, MonsterPlace, Peers, ReadinessBy, Scope } from '../types/screen-api.js';
 
 import type { MonsterCardQueryDto } from './dto/monster-query.dto.js';
+import { abilityTable } from './monster-calc.js';
 import { MonstersService } from './monsters.service.js';
 
 /**
@@ -90,15 +93,22 @@ const reference = JSON.parse(
   ),
 ) as Reference;
 
-/** The fixture with the reference tables, days and meta (the other tables still fit). */
-const snapshot = (): DailySnapshot => {
+/**
+ * The fixture with the reference tables, days and meta (the other tables still fit), plus any
+ * `extraMon` rows.
+ */
+const snapshot = (extraMon: RawRow[] = []): DailySnapshot => {
   const raw = dailyRaw();
   raw.meta.days = reference.days.map((day, di) => ({ di, day, label: day.slice(5) }));
   raw.meta.monsters = reference.monsters;
   raw.meta.abilities = reference.abilities;
   raw.meta.codex = reference.codex;
   raw.meta.drops = reference.drops;
-  raw.tables = { ...raw.tables, ...reference.tables };
+  raw.tables = {
+    ...raw.tables,
+    ...reference.tables,
+    mon: [...reference.tables.mon, ...extraMon],
+  };
   return buildSnapshot('2026-11-20 19:00:00.000', raw);
 };
 
@@ -116,6 +126,13 @@ const PEERS: Record<string, Peers> = { grade: 'grade', place: 'area' };
 
 const s = snapshot();
 const service = new MonstersService({ current: () => s } as unknown as DailyStore);
+
+/** The reference has no compare period B: B is checked against the view's own calls below. */
+const withoutB = <T extends { comparePeriod: unknown; compare: unknown }>({
+  comparePeriod: _p,
+  compare: _c,
+  ...rest
+}: T): Omit<T, 'comparePeriod' | 'compare'> => rest;
 
 /** The query of a reference case, as the controller passes it on. */
 const cardQuery = (query: ReferenceCase['query']): MonsterCardQueryDto => {
@@ -142,7 +159,7 @@ describe('몬스터 상세 계산 (기준 구현 period.py monster와 대조)', 
         const axis = days.map(iso);
         expect(result.dataVersion).toBe(s.dataVersion);
         expectClose(
-          { ...result, dataVersion: undefined },
+          { ...withoutB(result), dataVersion: undefined },
           {
             dataVersion: undefined,
             // Always the view: the summary and the daily axis ignore the scope.
@@ -200,7 +217,7 @@ describe('몬스터 상세 계산 (기준 구현 period.py monster와 대조)', 
         const by = BY[query.dim ?? 'wi'] ?? 'weapon';
         const result = service.readiness(query.monster, { ...q, by });
         expectClose(
-          { ...result, dataVersion: undefined },
+          { ...withoutB(result), dataVersion: undefined },
           {
             dataVersion: undefined,
             period,
@@ -221,7 +238,7 @@ describe('몬스터 상세 계산 (기준 구현 period.py monster와 대조)', 
       it('abilities', () => {
         const result = service.abilities(query.monster, q);
         expectClose(
-          { ...result, dataVersion: undefined },
+          { ...withoutB(result), dataVersion: undefined },
           { dataVersion: undefined, period, scope: q.scope, rows: ref.m6 },
           'abilities',
         );
@@ -307,6 +324,31 @@ describe('몬스터 상세 계산 (기준 구현 period.py monster와 대조)', 
     expect([asked.compareArea, asked.compareStage]).toEqual([asked.meArea, asked.meStage]);
   });
 
+  it('peers=area에서 비교 장소를 생략하면 API 모양이 없는 장소 키도 원래 키로 비교한다', () => {
+    // '숲|1' (a dungeon at stage 1) has no API shape but is a comparison unit in period.py.
+    const template = reference.tables.mon[0] ?? {};
+    const odd = (monster: string, enc: number): RawRow => ({
+      ...template,
+      day: '2026-11-20',
+      monster,
+      place: '숲|1',
+      enc: String(enc),
+    });
+    const withOdd = snapshot([odd('slime', 1000), odd('skeleton', 50), odd('wisp', 40)]);
+    const oddService = new MonstersService({ current: () => withOdd } as unknown as DailyStore);
+    const q: MonsterCardQueryDto = { to: '2026-11-20', days: 7, scope: 'period' };
+    const result = oddService.comparison('slime', { ...q, peers: 'area' });
+    // Compared at slime's busiest key as it is; the place it cannot name is null.
+    expect(result.units).toBe(2);
+    expect(result.me.encPerDay).toBeCloseTo(1000 / 7);
+    expect([result.meArea, result.meStage, result.compareArea, result.compareStage]).toEqual([
+      null,
+      null,
+      null,
+      null,
+    ]);
+  });
+
   it('메타에만 있는 몬스터는 값이 0인 200, 어디에도 없는 몬스터는 404', () => {
     const q: MonsterCardQueryDto = { to: '2026-11-20', days: 7, scope: 'period' };
     expect(service.outcomes('frost_wraith', q).summary).toEqual({
@@ -321,5 +363,166 @@ describe('몬스터 상세 계산 (기준 구현 period.py monster와 대조)', 
     expect(service.info('ghost').name).toBe('ghost');
     expect(() => service.info('dragon')).toThrow('없는 몬스터');
     expect(() => service.abilities('dragon', q)).toThrow('없는 몬스터');
+  });
+});
+
+/**
+ * B (SCREEN_API_GUIDE.md 5장 「비교 기간」): each card's `compare` is what the card gives when it is
+ * asked for B's dates as the view. Every period case of the reference, with the default B and with
+ * a B chosen two days earlier.
+ */
+describe('몬스터 카드의 비교 기간 B = B 날짜로 부른 결과', () => {
+  const periodCases = reference.cases.filter(({ query }) => (query.scope ?? 'period') === 'period');
+  const withB = periodCases.flatMap(({ query }) => {
+    const q = cardQuery(query);
+    const by = BY[query.dim ?? 'wi'] ?? 'weapon';
+    const hi = (s.dayIndex.get(q.to) ?? -1) - q.days - 2;
+    const chosen =
+      hi - q.days + 1 >= 0
+        ? [
+            {
+              query,
+              q: { ...q, compareTo: reference.days[hi], compareDays: q.days },
+              by,
+              b: 'chosen',
+            },
+          ]
+        : [];
+    return [{ query, q, by, b: 'default' }, ...chosen];
+  });
+
+  it('B가 있는 사례와 빈 사례, 직접 고른 B가 모두 있다', () => {
+    const results = withB.map(({ query, q }) => service.outcomes(query.monster, q));
+    expect(results.some((r) => r.compare !== null)).toBe(true);
+    expect(results.some((r) => r.compare === null && r.comparePeriod === null)).toBe(true);
+    expect(withB.some(({ b }) => b === 'chosen')).toBe(true);
+  });
+
+  describe.each(withB)(
+    '$query.monster place=$query.place to=$query.to days=$query.days B=$b',
+    ({ query, q, by }) => {
+      const b = service.outcomes(query.monster, q).comparePeriod;
+      const asView = {
+        ...q,
+        to: b?.to ?? '',
+        days: b?.days ?? 0,
+        compareTo: undefined,
+        compareDays: undefined,
+      };
+
+      it('outcomes: KPI는 A만, daily는 B 자기 날짜만', () => {
+        const result = service.outcomes(query.monster, q);
+        if (!b) {
+          expect(result.compare).toBeNull();
+          return;
+        }
+        const other = service.outcomes(query.monster, asView);
+        const n = b.days;
+        expect(result.compare).toEqual({
+          daily: {
+            days: other.daily.days.slice(-n),
+            viewFrom: b.from,
+            day: other.daily.day.slice(-n),
+            events: other.daily.events.filter(({ date }) => date >= b.from),
+          },
+          duration: other.duration,
+          unkilledEnd: other.unkilledEnd,
+        });
+        expect(Object.keys(result.compare ?? {})).not.toContain('summary');
+      });
+
+      it('readiness: 구간만, 참조선(overall)은 A', () => {
+        const result = service.readiness(query.monster, { ...q, by });
+        if (!b) {
+          expect(result.compare).toBeNull();
+          return;
+        }
+        expect(result.compare).toEqual({
+          bands: service.readiness(query.monster, { ...asView, by }).bands,
+        });
+      });
+
+      it('abilities: A의 행마다 공격 id로 맞춘 B 값과 B의 동등급 중앙값', () => {
+        const result = service.abilities(query.monster, q);
+        if (!b) {
+          expect(result.compare).toBeNull();
+          return;
+        }
+        const otherRows = service.abilities(query.monster, asView).rows;
+        const other = new Map(otherRows.map((row) => [row.ability, row]));
+        // B's own table: its totals and bench, for the rows not used in B.
+        const bTable = abilityTable(
+          s,
+          {
+            monster: query.monster,
+            place:
+              q.area !== undefined && q.stage !== undefined
+                ? { area: q.area, stage: q.stage }
+                : undefined,
+          },
+          { lo: s.dayIndex.get(b.from) ?? -1, hi: s.dayIndex.get(b.to) ?? -1 },
+        );
+        const totalDmg = sum(bTable.groups.map((g) => g.n('dmg')));
+        const rows = result.compare?.rows ?? [];
+        expect(rows.map((r) => r.ability)).toEqual(result.rows.map((r) => r.ability));
+        rows.forEach((row, i) => {
+          const seen = other.get(row.ability);
+          if (seen) {
+            expect(row).toEqual(seen);
+            return;
+          }
+          // Not used in B: zeros and nulls, the view row's name and kind, B's bench of that kind.
+          const a = result.rows[i];
+          expect(row).toMatchObject({
+            name: a?.name,
+            kind: a?.kind,
+            use: 0,
+            useShare: otherRows.some((r) => r.use > 0) ? 0 : null,
+            hitRate: null,
+            pct: null,
+            pct1: null,
+            hit: 0,
+            multiShare: null,
+            evPerHit: null,
+          });
+          // Damage without a cast still counts: the share is of B's whole damage.
+          const g = bTable.groups.find((x) => x.key('ability') === row.ability);
+          expect(row.dmgShare).toBe(rate(g?.n('dmg') ?? 0, totalDmg));
+          // B's bench of that kind, not the view's.
+          expect(row.bench).toEqual(bTable.rowOf(row.ability, EMPTY_GROUP).bench);
+          const sameKind = otherRows.find((r) => r.kind === row.kind);
+          if (sameKind) {
+            expect(row.bench).toEqual(sameKind.bench);
+          }
+        });
+      });
+    },
+  );
+
+  it('A 공격이 B에 없으면 0과 null 행으로 남는다(대조 데이터에 그런 사례가 있다)', () => {
+    const missing = withB.some(({ query, q }) => {
+      const { rows, compare } = service.abilities(query.monster, q);
+      return (compare?.rows ?? []).some((row, i) => row.use === 0 && (rows[i]?.use ?? 0) > 0);
+    });
+    expect(missing).toBe(true);
+  });
+
+  it('scope=all이면 compare는 null', () => {
+    const q: MonsterCardQueryDto = { to: '2026-11-20', days: 7, scope: 'all' };
+    const result = service.outcomes('small_zombie', q);
+    expect([result.comparePeriod, result.compare]).toEqual([null, null]);
+  });
+
+  it('규칙을 어긴 B는 scope=all이어도 400', () => {
+    const q: MonsterCardQueryDto = {
+      to: '2026-11-20',
+      days: 7,
+      scope: 'all',
+      compareTo: '2026-11-19',
+      compareDays: 7,
+    };
+    expect(() => service.readiness('small_zombie', { ...q, by: 'weapon' })).toThrow(
+      '잘못된 입력: compareTo, compareDays',
+    );
   });
 });

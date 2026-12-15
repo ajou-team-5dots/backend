@@ -39,7 +39,7 @@ package.json 스크립트는 Windows와 Mac에서 모두 돌아야 한다. `rm -
 2. 작은따옴표, 세미콜론, trailing comma, 2칸 들여쓰기, 100자
 3. `const` 우선, `var` 금지, `===` 사용, 콜백은 화살표 함수
 4. named export만 사용. 파일 하나에 클래스 하나
-5. 파일명 kebab-case + Nest 접미사(`encounters.controller.ts`, `encounters.service.ts`, `create-x.dto.ts`), 클래스 PascalCase, 상수 UPPER_SNAKE_CASE
+5. 파일명 kebab-case + Nest 접미사(`monsters.controller.ts`, `monsters.service.ts`, `create-x.dto.ts`), 클래스 PascalCase, 상수 UPPER_SNAKE_CASE
 6. **`any` 금지** (`unknown` + 좁히기), **객체 타입은 `interface`**, `type`은 유니온/유틸리티에만. `@ts-ignore` 금지
 7. `process.env`는 `src/config/`에서만 읽는다(lint 에러). 나머지는 `ConfigService`로 받는다. 새 키는 `src/config/env.schema.ts`, `.env.example`, `docs/ENV.md`에 함께 추가한다
 
@@ -55,7 +55,7 @@ src/precomputed/            미리 계산 JSON. PrecomputedService.read(name)
 src/daily/                  화면용 집계표(mart.daily_* 9개 + mart.meta_* 6개)를 메모리에. DailyStore.current() (요청마다 한 번)
 src/common/                 ZodValidationPipe 등 공용 부품, 기준값 criteria.ts
 src/types/                  응답 타입 (frontend가 복사해 쓴다. 기준은 여기)
-src/<기능>/                 기능 하나 = 모듈 하나 (예: health/, encounters/)
+src/<기능>/                 기능 하나 = 모듈 하나 (예: health/, monsters/)
   <기능>.module.ts
   <기능>.controller.ts      HTTP 입출력만. 계산하지 않는다
   <기능>.service.ts         계산과 데이터 접근

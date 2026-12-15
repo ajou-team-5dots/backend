@@ -4,7 +4,7 @@
 
 ## 포함된 PR
 
-<!-- gh pr list --base dev --state merged 결과. 형식: - #12 feat(encounters): ... -->
+<!-- gh pr list --base dev --state merged 결과. 형식: - #12 feat(monsters): ... -->
 
 -
 

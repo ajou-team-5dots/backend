@@ -104,6 +104,9 @@ describe('GET /dungeons/{dungeonId}/… (e2e)', () => {
         [0, 0],
       ],
       events: [],
+      // A is cut at the first day: nothing before it, so no B.
+      comparePeriod: null,
+      compare: null,
     });
 
     const one = (await get('/dungeons/forest/trend?to=2026-11-03&days=1&stage=4').expect(200))
@@ -207,12 +210,99 @@ describe('GET /dungeons/{dungeonId}/… (e2e)', () => {
     expect(empty.rows).toEqual([]);
   });
 
+  it('비교 기간 B: 기본은 바로 앞 같은 일수, 직접 고를 수 있고, 없으면 null', async () => {
+    // A = 11/03, default B = 11/02.
+    const trend = (await get('/dungeons/forest/trend?to=2026-11-03&days=1').expect(200))
+      .body as DungeonTrendResponse;
+    expect(trend.comparePeriod).toEqual({ from: '2026-11-02', to: '2026-11-02', days: 1 });
+    // B's own day only (Day 1), not extended to the 3-day axis.
+    expect(trend.compare).toEqual({
+      days: ['2026-11-02'],
+      enc: [25],
+      runs: [0],
+      death: [8],
+      deathN: [[2, 25]],
+      events: [],
+    });
+
+    // A = 11/03, B = 11/01 (the forest stage 3 run).
+    const chosen = 'to=2026-11-03&days=1&compareTo=2026-11-01&compareDays=1';
+    const players = (await get(`/dungeons/forest/players?${chosen}`).expect(200))
+      .body as DungeonPlayersResponse;
+    expect(players.comparePeriod).toEqual({ from: '2026-11-01', to: '2026-11-01', days: 1 });
+    expect(players.compare?.level.find((r) => r.stage === 3)?.n).toBeGreaterThan(0);
+    expect(players.level.find((r) => r.stage === 3)?.n).toBe(0);
+
+    const flow = (await get(`/dungeons/forest/flow?${chosen}`).expect(200))
+      .body as DungeonFlowResponse;
+    expect(flow.compare?.runType.find((r) => r.stage === 0)?.n).toBeGreaterThan(0);
+
+    const deaths = (await get(`/dungeons/forest/deaths?${chosen}`).expect(200))
+      .body as DungeonDeathsResponse;
+    // B's map shows A's stage even when B alone would pick another.
+    expect(deaths.compare?.map.stage).toBe(deaths.map.stage);
+
+    const monsters = (await get(`/dungeons/forest/monsters?${chosen}`).expect(200))
+      .body as DungeonMonstersResponse;
+    expect(monsters.compare?.rows.map((r) => r.monster)).toEqual(
+      monsters.rows.map((r) => r.monster),
+    );
+
+    // scope=all is not compared.
+    const all = (await get(`/dungeons/forest/players?${chosen}&scope=all`).expect(200))
+      .body as DungeonPlayersResponse;
+    expect([all.comparePeriod, all.compare]).toEqual([null, null]);
+  });
+
+  it('규칙을 어긴 B는 다섯 카드 모두 400', async () => {
+    // One request at a time: many parallel requests overflow the test server's listeners.
+    await CARDS.flatMap((card) => [
+      () =>
+        expectBadInput(
+          `/dungeons/forest/${card}?to=2026-11-03&days=1&compareTo=2026-11-01&compareDays=2`,
+          'compareTo, compareDays',
+        ),
+      () =>
+        expectBadInput(
+          `/dungeons/forest/${card}?to=2026-11-01&days=1&compareTo=2026-11-02&compareDays=1`,
+          'compareTo, compareDays',
+        ),
+      () =>
+        expectBadInput(
+          `/dungeons/forest/${card}?to=2026-11-03&days=1&compareTo=2026-11-01`,
+          'compareTo, compareDays',
+        ),
+      () =>
+        expectBadInput(
+          `/dungeons/forest/${card}?to=2026-11-03&days=1&compareTo=2026-10-31&compareDays=1`,
+          'compareTo',
+          '2026-10-31',
+        ),
+    ]).reduce(async (prev, check) => {
+      await prev;
+      await check();
+    }, Promise.resolve());
+  });
+
   it('없는 던전은 404, 형식이 틀린 dungeonId는 400', async () => {
     const { body } = await get(`/dungeons/castle/trend?${PERIOD}`).expect(404);
     expect(body).toEqual({ statusCode: 404, message: '없는 던전: dungeonId', error: 'Not Found' });
     expect(JSON.stringify(body)).not.toContain('castle');
     await Promise.all(CARDS.map((card) => get(`/dungeons/castle/${card}?${PERIOD}`).expect(404)));
     await expectBadInput(`/dungeons/FOREST/players?${PERIOD}`, 'dungeonId', 'FOREST');
+  });
+
+  it('Object.prototype 이름(__proto__·constructor)도 없는 던전이라 404', async () => {
+    await Promise.all(
+      ['__proto__', 'constructor'].map(async (id) => {
+        const { body } = await get(`/dungeons/${id}/trend?${PERIOD}`).expect(404);
+        expect(body).toEqual({
+          statusCode: 404,
+          message: '없는 던전: dungeonId',
+          error: 'Not Found',
+        });
+      }),
+    );
   });
 
   it('형식이 틀린 입력은 400이고, 메시지에 받은 값이 없다', async () => {

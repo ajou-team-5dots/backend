@@ -59,7 +59,7 @@ nano /opt/backend/.env   # 키를 적는다
 - 이미 배포한 VM은 다음 배포 전에 `/opt/backend/.env`에 `REVALIDATE_TOKEN`을 더하고, `PRECOMPUTED_DIR`·`NODE_ENV`·`PORT` 줄은 지운다
 - `.env` 값은 적힌 그대로 쓰인다(`$`가 들어 있어도 변수로 풀리지 않는다). 따옴표로 감싸지 않는다
 - 값은 **팀 비밀번호 관리자**에서 받는다. 메신저·Notion·GitHub(Secrets 포함)에 두지 않는다
-- 파일 주인은 `docker compose`를 실행하는 사용자다. `docker compose`는 `env_file`을 실행한 사용자 권한으로 읽으므로, root 소유 600이면 `open /opt/backend/.env: permission denied`로 실패한다. 위 `chown`으로 소유자만 바꾸고 권한은 600을 유지한다
+- 파일 주인은 `docker compose`를 실행하는 사용자다. `docker compose`는 `env_file`을 실행한 사용자 권한으로 읽으므로, root 소유 600이면 `open /opt/backend/.env: permission denied`로 실패한다. 위 `chown`으로 소유자만 바꾸고 권한은 600을 유지한다. 배포 스크립트는 이 소유자를 먼저 확인해, 다른 사용자 소유면 compose까지 가지 않고 멈춘다(4절)
 - Ghostty 같은 터미널에서 접속해 `nano`가 `Error opening terminal`로 열리지 않으면 `TERM=xterm-256color nano /opt/backend/.env`로 연다(root 소유 파일이면 `sudo TERM=xterm-256color nano /opt/backend/.env`)
 - 배포는 이 파일을 건드리지 않는다. 값을 바꾸면 파일을 고치고 `/opt/backend/compose`에서 `docker compose up -d --no-build`로 다시 띄운다(`restart`는 `env_file` 변경을 반영하지 않는다)
 
@@ -77,7 +77,12 @@ sudo apt-get install -y nginx certbot python3-certbot-nginx
 # 요청 수 제한(IP마다). 이 파일은 nginx.conf의 http 블록 안으로 include되므로 zone을 여기에 둔다.
 # - 화면 하나가 카드 요청을 5개 안팎 동시에 보낸다. Vercel 서버 함수들은 같은 출구 IP를 쓸 수 있어,
 #   사용자 여럿의 요청이 IP 하나로 모인다. 그래서 평소 초당 20개, 순간 40개까지 지연 없이 받는다
-# - 넘으면 429. 앱(Nest)에는 요청 제한을 두지 않는다(키 검사가 DB보다 먼저 막는다)
+# - 동시 처리 수(limit_conn)는 순간 허용량(burst 40 + 1)보다 크게 둔다. 작으면 limit_req가 받아 준
+#   순간 요청을 limit_conn이 먼저 거절한다. HTTP/2에서는 연결이 아니라 동시 요청 하나하나를 센다.
+#   60 = 순간 41개 + 그 사이 처리 중인 1초 몫(20개) 정도. 응답이 느려져 요청이 쌓일 때만 걸린다
+# - 값은 위 요청 모양에서 정한 가정이다(운영 측정값 아님). 아래 확인 방법으로 거절이 보이면 고친다
+# - 넘으면 둘 다 429(limit_conn 기본값 503을 바꾼다). 앱(Nest)에는 요청 제한을 두지 않는다
+#   (키 검사가 DB보다 먼저 막는다)
 limit_req_zone $binary_remote_addr zone=api:10m rate=20r/s;
 limit_conn_zone $binary_remote_addr zone=api_conn:10m;
 
@@ -101,7 +106,7 @@ server {
 
     location / {
         limit_req zone=api burst=40 nodelay;
-        limit_conn api_conn 20;
+        limit_conn api_conn 60;
         proxy_pass http://127.0.0.1:3000;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -118,8 +123,8 @@ sudo certbot --nginx -d <API 도메인>   # 80→443 리디렉션 선택
 - DNS A 레코드가 VM 공인 IP(Elastic IP)를 가리켜야 하고, 보안 그룹 80 포트가 열려 있어야 인증서 발급과 갱신이 된다
 - 갱신은 certbot 패키지의 `certbot.timer`가 자동으로 한다. 확인은 `systemctl list-timers certbot.timer`, 시험은 `sudo certbot renew --dry-run`
 - 확인: `curl -s https://<API 도메인>/health` → `{"status":"ok"}`, `curl -s -o /dev/null -w '%{http_code}\n' -X POST https://<API 도메인>/admin/cache/clear` → `403`, `curl -sI https://<API 도메인>/health`에 `Strict-Transport-Security`·`X-Content-Type-Options`가 있고 `Server`가 버전 없이 `nginx`
-- 이미 동작 중인 VM은 위 예시와 지금 설정을 비교해 빠진 줄을 더하고 `sudo nginx -t && sudo systemctl reload nginx`로 반영한다. certbot이 더한 `listen 443`·인증서 줄은 그대로 둔다
-- 요청 제한에 걸리는지는 `sudo grep -c 'limiting requests' /var/log/nginx/error.log`로 본다. 화면이 429를 받으면 `rate`·`burst`를 올린다
+- 이미 동작 중인 VM은 위 예시와 지금 설정을 비교해 빠진 줄을 더하고 값이 다른 줄(예: 예전 예시의 `limit_conn api_conn 20`)은 고친 뒤 `sudo nginx -t && sudo systemctl reload nginx`로 반영한다. certbot이 더한 `listen 443`·인증서 줄은 그대로 둔다
+- 요청 제한에 걸리는지는 `sudo grep -oE 'limiting (requests|connections)' /var/log/nginx/error.log | sort | uniq -c`로 본다. `limiting requests`는 `limit_req`(초당 요청 수), `limiting connections`는 `limit_conn`(동시 처리 수) 거절이다. 화면이 429를 받으면 많이 나온 쪽의 값(`rate`·`burst` 또는 `limit_conn`)을 올린다. 회전된 옛 로그(`error.log.1` 등)는 이 명령에 들어가지 않는다
 
 ## 4. 수동 배포
 
@@ -166,13 +171,13 @@ services:
 
 `bash deploy-remote.sh [--login <user>] <image>` 순서:
 
-1. `/opt/backend/compose/.deploy.lock`으로 VM 내 동시 배포를 막고, `/opt/backend/.env`가 없거나 권한이 `600`이 아니면 중단한다(`.env`는 건드리지 않는다). 이미지 인자와 `--login` 사용자 이름은 형식을 검사해, 맞지 않으면 아무것도 바꾸지 않고 끝난다
+1. `/opt/backend/compose/.deploy.lock`으로 VM 내 동시 배포를 막고, `/opt/backend/.env`가 없거나, 스크립트를 실행하는 사용자 소유가 아니거나, 그룹·기타 사용자 권한이 하나라도 있거나, 소유자가 읽을 수 없으면 중단한다(`600`과 더 엄격한 `400`은 통과. `.env`는 건드리지 않는다). 이미지 인자와 `--login` 사용자 이름은 형식을 검사해, 맞지 않으면 아무것도 바꾸지 않고 끝난다
 2. `--login`이 있으면 표준 입력으로 받은 토큰으로 `ghcr.io`에 로그인하고(종료 시 자동 로그아웃), 이미지를 `docker pull`한다(실패하면 서비스는 그대로 두고 끝난다)
 3. `compose/.env`에 `APP_IMAGE`를 쓰고 `docker compose up -d --no-build --wait`로 컨테이너를 띄운다(compose healthcheck = 컨테이너 안 `/health`, 시작 중 2초마다 확인, 최대 120초)
    - `/health`는 서버가 ClickHouse의 `mart.daily_*` 9개와 `mart.meta_*` 6개를 메모리에 다 읽은 뒤에만 200이고, 그 전에는 `503`(`Retry-After: 10`)이다. 그래서 읽기가 120초 안에 끝나야 배포가 통과한다(읽는 시간은 `pnpm test:db`가 출력하는 `읽기 …ms`로 확인. 운영 VM 기준 시간은 `확인 필요`). 첫 읽기 전에는 실패해도 10초마다 다시 읽는다. 이미 읽은 데이터로 응답하는 중에 새 버전 읽기가 실패하면, 그 같은 버전은 10초·20초·40초…처럼 간격을 두 배씩 늘려(최대 30분) 다시 읽는다(`data_version` 확인은 1분마다 그대로, 새 버전이 나오면 바로 읽는다)
    - EC2에 `mart.meta_*` 뷰 6개와 `mart.data_version`의 `DEPENDS ON`이 없으면 읽기가 계속 실패해 healthy가 되지 않는다
-4. healthy가 되지 않으면 컨테이너 로그 마지막 100줄을 VM의 `/opt/backend/logs/deploy-<UTC 시각>.log`(권한 600)에 저장하고 **경로만** 출력한 뒤, **직전 이미지로 자동 되돌리고** 실패로 끝난다(첫 배포처럼 `.deployed-image`가 없으면 되돌리지 못하고 실패로만 끝난다). Actions 로그는 공개라서 컨테이너 로그(사설 주소, DB 오류 원문)를 거기에 찍지 않는다
-5. 성공하면 `.previous-image`·`.deployed-image`를 갱신하고, 지금·직전 이미지를 제외한 옛 이미지를 삭제한다
+4. healthy가 되지 않으면 컨테이너 로그 마지막 100줄을 VM의 `/opt/backend/logs/deploy-<UTC 시각>.log`(권한 600)에 저장하고 **경로만** 출력한 뒤, **직전 이미지로 자동 되돌리고** 실패로 끝난다(첫 배포처럼 `.deployed-image`가 없으면 되돌리지 못하고 `되돌릴 직전 이미지 기록 없음`으로, 기록은 있지만 형식이 이미지 인자 규칙과 다르면 되돌리지 않고 `.deployed-image 형식이 이미지 규칙과 달라 되돌리지 않음`으로 실패만 한다). Actions 로그는 공개라서 컨테이너 로그(사설 주소, DB 오류 원문)를 거기에 찍지 않는다
+5. 성공하면 `.previous-image`·`.deployed-image`를 갱신하고(직전 기록의 형식이 이미지 인자 규칙과 다르면 `.previous-image`에 옮기지 않고 지운 뒤 로그로 알린다. `.deployed-image` 없이 배포했을 때도 남아 있던 옛 `.previous-image`를 지운다. 그동안 `--rollback`은 `기록 없음`으로 멈춘다), 지금·직전 이미지를 제외한 옛 이미지를 삭제한다
 
 - compose 프로젝트 이름은 `5dots-backend`로 고정돼 있다
 - 컨테이너는 읽기 전용 파일 시스템(`/tmp`만 쓰기 가능: 64MB, 실행·setuid 불가), 모든 Linux capability 제거, `no-new-privileges`로 돈다
@@ -185,7 +190,7 @@ services:
 `.github/workflows/deploy.yml`이 검증·이미지 빌드·GHCR push·VM pull을 순서대로 실행한다.
 
 - **실행 조건**: `main`에 push되거나 Actions 화면에서 직접 실행(`workflow_dispatch`, 브랜치 선택 가능)할 때만 돈다. `pull_request`에서는 돌지 않아 fork PR이 이미지를 push하거나 VM에 닿을 수 없다
-- **동시성·고정**: 동시 실행 그룹(`deploy-prod`)으로 한 번에 하나만 돌린다(진행 중인 배포를 취소하지 않고 다음 실행이 기다린다). 모든 GitHub Action은 커밋 SHA로 고정돼 있다
+- **동시성·고정**: 동시 실행 그룹(`deploy-prod`)으로 한 번에 하나만 돌린다(진행 중인 배포를 취소하지 않고 다음 실행이 기다린다). 모든 GitHub Action은 커밋 SHA로, Node 베이스 이미지는 digest로 고정돼 있고, 새 버전은 Dependabot이 매주 월요일 `dev`로 PR을 연다(`.github/dependabot.yml`)
 - **3단계 job**:
   1. **verify**: `pnpm check`와 `pnpm build`
   2. **build**: GitHub arm64 러너(`ubuntu-24.04-arm`)에서 이미지를 빌드해 `ghcr.io/<owner>/5dots-backend`에 `<커밋 SHA>`와 `latest` 태그로 push

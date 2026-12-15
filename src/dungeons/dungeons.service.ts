@@ -2,7 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 
 import type { DailySnapshot } from '../daily/daily-snapshot.js';
 import { DailyStore } from '../daily/daily-store.service.js';
-import { dayIndexOf, dayWindow } from '../daily/period.js';
+import { type CompareQuery, dayIndexOf, dayWindow, resolveCompare } from '../daily/period.js';
 import { DUNGEONS } from '../daily/places.js';
 import type { DayRange } from '../lib/range-agg/index.js';
 import type {
@@ -39,22 +39,48 @@ const dungeonOf = (dungeonId: string): DungeonId => {
   return dungeon.id;
 };
 
-/** The view, from `to` (must be a day with data) and `days`. */
-const viewOf = (snapshot: DailySnapshot, to: string, days: number): DayRange =>
-  dayWindow(dayIndexOf(snapshot, 'to', to), days);
+interface PeriodQuery extends CompareQuery {
+  to: string;
+  days: number;
+}
+
+interface CardQuery extends PeriodQuery {
+  scope: Scope;
+}
+
+interface Periods {
+  view: DayRange;
+  /** undefined = an empty B. */
+  compare: DayRange | undefined;
+}
+
+/**
+ * The view, from `to` (must be a day with data) and `days`, and the compare period B
+ * (resolveCompare: a B that breaks the rules is a 400).
+ */
+const periodsOf = (
+  snapshot: DailySnapshot,
+  { to, days, compareTo, compareDays }: PeriodQuery,
+): Periods => {
+  const end = dayIndexOf(snapshot, 'to', to);
+  return {
+    view: dayWindow(end, days),
+    compare: resolveCompare(snapshot, end, days, { compareTo, compareDays }),
+  };
+};
 
 @Injectable()
 export class DungeonsService {
   constructor(private readonly daily: DailyStore) {}
 
   /** GET /dungeons/{dungeonId}/trend. Always the view (no `scope`). */
-  trend(dungeonId: string, { to, days, stage }: DungeonTrendQueryDto): DungeonTrendResponse {
+  trend(dungeonId: string, query: DungeonTrendQueryDto): DungeonTrendResponse {
     const dungeon = dungeonOf(dungeonId);
     const snapshot = this.daily.current();
     return buildDungeonTrend(snapshot, {
       dungeon,
-      stage: stage ?? 0,
-      view: viewOf(snapshot, to, days),
+      stage: query.stage ?? 0,
+      ...periodsOf(snapshot, query),
     });
   }
 
@@ -94,20 +120,18 @@ export class DungeonsService {
   }
 
   /**
-   * The dungeon and the card's days. `to` is checked against the data even for `scope=all`, so a
-   * bad date is a 400 whatever the scope.
+   * The dungeon, the card's days and B. `to` and B are checked against the data even for
+   * `scope=all`, so a bad date is a 400 whatever the scope; `scope=all` is never compared.
    */
-  private card(
-    snapshot: DailySnapshot,
-    dungeonId: string,
-    { to, days, scope }: { to: string; days: number; scope: Scope },
-  ): DungeonCardArgs {
+  private card(snapshot: DailySnapshot, dungeonId: string, query: CardQuery): DungeonCardArgs {
     const dungeon = dungeonOf(dungeonId);
-    const view = viewOf(snapshot, to, days);
+    const { view, compare } = periodsOf(snapshot, query);
+    const all = query.scope === 'all';
     return {
       dungeon,
-      scope,
-      days: scope === 'all' ? { lo: 0, hi: snapshot.meta.days.length - 1 } : view,
+      scope: query.scope,
+      days: all ? { lo: 0, hi: snapshot.meta.days.length - 1 } : view,
+      compare: all ? undefined : compare,
     };
   }
 }

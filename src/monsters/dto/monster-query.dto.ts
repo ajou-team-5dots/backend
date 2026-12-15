@@ -1,6 +1,12 @@
 import { z } from 'zod';
 
-import { dataVersionQuery, periodQuery, scopeQuery } from '../../common/screen-query.js';
+import {
+  checkComparePair,
+  compareQuery,
+  dataVersionQuery,
+  periodQuery,
+  scopeQuery,
+} from '../../common/screen-query.js';
 
 /**
  * Input of GET /monsters/{monsterId}[/…] (SCREEN_API_GUIDE.md 5장 「몬스터 카드」·「입력 검증」).
@@ -20,12 +26,15 @@ export type MonsterInfoQueryDto = z.infer<typeof monsterInfoQuerySchema>;
 
 const DUNGEON_AREAS = ['forest', 'mountain', 'mine', 'nether'] as const;
 
-/** The stages each area can have: the field 0, the unknown kind 1, a dungeon 2~5. */
-const AREA_STAGES: Readonly<Record<string, readonly number[]>> = {
-  field: [0],
-  unknown: [1],
-  ...Object.fromEntries(DUNGEON_AREAS.map((area) => [area, [2, 3, 4, 5]])),
-};
+/**
+ * The stages each area can have: the field 0, the unknown kind 1, a dungeon 2~5. A Map, so an
+ * input key such as `constructor` never finds an Object.prototype member.
+ */
+const AREA_STAGES: ReadonlyMap<string, readonly number[]> = new Map([
+  ['field', [0]],
+  ['unknown', [1]],
+  ...DUNGEON_AREAS.map((area): [string, number[]] => [area, [2, 3, 4, 5]]),
+]);
 
 /** One digit; whether it fits the area is checked with the area. */
 const stageQuery = z.string().regex(/^\d$/).transform(Number).optional();
@@ -61,13 +70,18 @@ const checkPlace = (
   if (pairIssue(ctx, ['area', 'stage'], area, stage)) {
     return;
   }
-  if (area !== undefined && stage !== undefined && !AREA_STAGES[area]?.includes(stage)) {
+  if (area !== undefined && stage !== undefined && !AREA_STAGES.get(area)?.includes(stage)) {
     ctx.addIssue({ code: 'custom', path: ['stage'], message: '장소에 없는 단계' });
   }
 };
 
-/** GET …/outcomes and …/abilities. */
-export const monsterCardQuerySchema = monsterCardQuery.superRefine(checkPlace);
+/** GET …/outcomes and …/abilities: with the optional compare period B. */
+export const monsterCardQuerySchema = monsterCardQuery
+  .extend(compareQuery)
+  .superRefine((query, ctx) => {
+    checkPlace(query, ctx);
+    checkComparePair(query, ctx);
+  });
 
 export type MonsterCardQueryDto = z.infer<typeof monsterCardQuerySchema>;
 
@@ -92,11 +106,15 @@ export const monsterComparisonQuerySchema = monsterCardQuery
 
 export type MonsterComparisonQueryDto = z.infer<typeof monsterComparisonQuerySchema>;
 
-/** GET …/readiness: `by` (period.py `dim`: `wi`·`lb`·`at`). */
+/** GET …/readiness: `by` (period.py `dim`: `wi`·`lb`·`at`) and the optional compare period B. */
 export const monsterReadinessQuerySchema = monsterCardQuery
   .extend({
+    ...compareQuery,
     by: z.enum(['weapon', 'level', 'armor']).default('weapon'),
   })
-  .superRefine(checkPlace);
+  .superRefine((query, ctx) => {
+    checkPlace(query, ctx);
+    checkComparePair(query, ctx);
+  });
 
 export type MonsterReadinessQueryDto = z.infer<typeof monsterReadinessQuerySchema>;

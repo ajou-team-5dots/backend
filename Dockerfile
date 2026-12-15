@@ -5,11 +5,14 @@
 # Batch JSON (data/precomputed) is baked in: a new batch result means commit, rebuild, deploy.
 
 # Pinned by digest (the multi-arch index), so a rebuild gets exactly the image that was checked.
-# To take the base image's security fixes, update the digest on purpose:
+# Dependabot (.github/dependabot.yml) opens a PR when a new digest or Node release appears. It only
+# reads images written out on a FROM line (not an ARG), so the pin is this one stage and the stages
+# below start from it. To update by hand:
 #   docker buildx imagetools inspect node:26.13.0-bookworm-slim   (the Digest line)
-ARG NODE_IMAGE=node:26.13.0-bookworm-slim@sha256:add5c17c14752c54d2f3d519ec46a3815684d41c33f198bcb09fb998f7dcbf68
+# A new Node version here also goes into .nvmrc and package.json engines.
+FROM node:26.13.0-bookworm-slim@sha256:add5c17c14752c54d2f3d519ec46a3815684d41c33f198bcb09fb998f7dcbf68 AS node-base
 
-FROM ${NODE_IMAGE} AS base
+FROM node-base AS base
 WORKDIR /app
 # HUSKY=0: the prepare script would try to install git hooks, and there is no .git here.
 ENV HUSKY=0 \
@@ -29,7 +32,7 @@ FROM base AS prod-deps
 # --ignore-scripts: husky (prepare) is a devDependency and is not installed here.
 RUN pnpm install --frozen-lockfile --prod --ignore-scripts
 
-FROM ${NODE_IMAGE} AS runtime
+FROM node-base AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 # Files stay root-owned and read-only for the node user, so the app cannot rewrite itself.

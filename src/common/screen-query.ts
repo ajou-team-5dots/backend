@@ -32,5 +32,27 @@ export const periodQuery = z.object({
   v: dataVersionQuery,
 });
 
+/**
+ * The compare period B (`compareTo`·`compareDays`), optional. Add it with `.extend()` and check the
+ * pair with `checkComparePair` in the route's `superRefine`; the rules against the view and the
+ * data are `resolveCompare`'s (daily/period.ts).
+ */
+export const compareQuery = {
+  compareTo: dateQuery.optional(),
+  compareDays: dayCountQuery.optional(),
+};
+
+/** `compareTo` and `compareDays` together or not at all; else both fields are named. */
+export const checkComparePair = (
+  { compareTo, compareDays }: { compareTo?: string | undefined; compareDays?: number | undefined },
+  ctx: z.RefinementCtx,
+): void => {
+  if ((compareTo === undefined) !== (compareDays === undefined)) {
+    ['compareTo', 'compareDays'].forEach((field) => {
+      ctx.addIssue({ code: 'custom', path: [field], message: '둘 다 있거나 둘 다 없어야 함' });
+    });
+  }
+};
+
 /** `scope`: the card's days, the view (default) or every day. */
 export const scopeQuery = z.enum(['period', 'all']).default('period');

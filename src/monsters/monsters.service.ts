@@ -2,7 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 
 import type { DailySnapshot } from '../daily/daily-snapshot.js';
 import { DailyStore } from '../daily/daily-store.service.js';
-import { dayIndexOf, dayWindow } from '../daily/period.js';
+import { type CompareQuery, dayIndexOf, dayWindow, resolveCompare } from '../daily/period.js';
 import type { DayRange } from '../lib/range-agg/index.js';
 import type {
   MonsterAbilitiesResponse,
@@ -23,7 +23,6 @@ import {
   buildMonsterInfo,
   buildMonsterOutcomes,
   buildMonsterReadiness,
-  comparisonPlaceOf,
   type MonsterCardArgs,
 } from './monster-calc.js';
 
@@ -44,7 +43,25 @@ const monsterOf = (snapshot: DailySnapshot, monsterId: string): string => {
 interface Card {
   args: MonsterCardArgs;
   view: DayRange;
+  /** Day index of `to`. */
+  end: number;
 }
+
+type CardQuery = Pick<MonsterComparisonQueryDto, 'to' | 'days' | 'scope' | 'area' | 'stage'>;
+
+/**
+ * The compare period B of a card (resolveCompare: a B that breaks the rules is a 400). It is
+ * checked even for `scope=all`, so a bad B is a 400 whatever the scope; `scope=all` is never
+ * compared.
+ */
+const compareOf = (
+  snapshot: DailySnapshot,
+  { args, end }: Card,
+  query: CompareQuery & { days: number },
+): DayRange | undefined => {
+  const compare = resolveCompare(snapshot, end, query.days, query);
+  return args.scope === 'all' ? undefined : compare;
+};
 
 @Injectable()
 export class MonstersService {
@@ -59,8 +76,12 @@ export class MonstersService {
   /** GET /monsters/{monsterId}/outcomes. `summary` and `daily` always use the view. */
   outcomes(monsterId: string, query: MonsterCardQueryDto): MonsterOutcomesResponse {
     const snapshot = this.daily.current();
-    const { args, view } = this.card(snapshot, monsterId, query);
-    return buildMonsterOutcomes(snapshot, { ...args, view });
+    const card = this.card(snapshot, monsterId, query);
+    return buildMonsterOutcomes(snapshot, {
+      ...card.args,
+      view: card.view,
+      compare: compareOf(snapshot, card, query),
+    });
   }
 
   /**
@@ -71,27 +92,32 @@ export class MonstersService {
     const snapshot = this.daily.current();
     const { args } = this.card(snapshot, monsterId, query);
     const { peers, compareArea, compareStage } = query;
-    let comparePlace = null;
-    if (peers === 'area') {
-      comparePlace =
-        compareArea !== undefined && compareStage !== undefined
-          ? { area: compareArea, stage: compareStage }
-          : comparisonPlaceOf(snapshot, args);
-    }
+    const comparePlace =
+      compareArea !== undefined && compareStage !== undefined
+        ? { area: compareArea, stage: compareStage }
+        : undefined;
     return buildMonsterComparison(snapshot, { ...args, peers, comparePlace });
   }
 
   /** GET /monsters/{monsterId}/readiness */
   readiness(monsterId: string, query: MonsterReadinessQueryDto): MonsterReadinessResponse {
     const snapshot = this.daily.current();
-    const { args } = this.card(snapshot, monsterId, query);
-    return buildMonsterReadiness(snapshot, { ...args, by: query.by });
+    const card = this.card(snapshot, monsterId, query);
+    return buildMonsterReadiness(snapshot, {
+      ...card.args,
+      by: query.by,
+      compare: compareOf(snapshot, card, query),
+    });
   }
 
   /** GET /monsters/{monsterId}/abilities */
   abilities(monsterId: string, query: MonsterCardQueryDto): MonsterAbilitiesResponse {
     const snapshot = this.daily.current();
-    return buildMonsterAbilities(snapshot, this.card(snapshot, monsterId, query).args);
+    const card = this.card(snapshot, monsterId, query);
+    return buildMonsterAbilities(snapshot, {
+      ...card.args,
+      compare: compareOf(snapshot, card, query),
+    });
   }
 
   /**
@@ -101,10 +127,11 @@ export class MonstersService {
   private card(
     snapshot: DailySnapshot,
     monsterId: string,
-    { to, days, scope, area, stage }: MonsterCardQueryDto,
+    { to, days, scope, area, stage }: CardQuery,
   ): Card {
     const monster = monsterOf(snapshot, monsterId);
-    const view = dayWindow(dayIndexOf(snapshot, 'to', to), days);
+    const end = dayIndexOf(snapshot, 'to', to);
+    const view = dayWindow(end, days);
     return {
       args: {
         monster,
@@ -113,6 +140,7 @@ export class MonstersService {
         days: scope === 'all' ? { lo: 0, hi: snapshot.meta.days.length - 1 } : view,
       },
       view,
+      end,
     };
   }
 }

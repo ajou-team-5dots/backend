@@ -23,8 +23,8 @@ body:
       label: 재현 방법
       placeholder: |
         1. pnpm start:dev
-        2. GET /encounters/summary?monster=small_zombie 요청
-        3. 사망 수가 기대값 40과 다름
+        2. x-api-key 헤더를 붙여 GET /monsters/small_zombie/outcomes?to=2026-11-03&days=7 요청
+        3. 응답 summary의 사망 수가 기대값과 다름
     validations:
       required: true
   - type: input
