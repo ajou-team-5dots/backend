@@ -96,7 +96,7 @@ gh pr create --base main --head dev --title "chore(release): 2026-10-20 배포" 
 ### 작업 내용
 
 - `monsters` 모듈에 요약 엔드포인트 추가 (controller, service)
-- `GET /monsters/{monsterId}/summary` 엔드포인트
+- `GET /monsters/{monsterId}/summary?to=<날짜>&days=<일수>` 엔드포인트 (기간은 다른 카드처럼 필수)
 
 ### 완료 조건
 
@@ -139,7 +139,7 @@ Closes #12
 ## 확인 방법
 
 1. `pnpm start:dev`
-2. `x-api-key` 헤더를 붙여 `GET /monsters/small_zombie/summary` 응답 확인
+2. `x-api-key` 헤더를 붙여 `GET /monsters/small_zombie/summary?to=2026-11-03&days=7` 응답 확인
 
 ## 요청/응답 예시
 
