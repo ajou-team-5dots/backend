@@ -37,14 +37,23 @@ updates:
       day: monday
       time: '09:00'
       timezone: Asia/Seoul
-    # Title: "ci(deps): bump the actions group ..." (one PR for all actions). The SHA pins and their
-    # "# vX.Y.Z" comments are updated together.
+    # Title: "ci(deps): bump the <group> group ...". The SHA pins and their "# vX.Y.Z" comments are
+    # updated together. Two groups, so the actions that handle deploy secrets get their own PR and
+    # review: docker/* run in deploy.yml's build job with the GHCR push login (docker/login-action
+    # takes GITHUB_TOKEN with packages: write), tailscale/* takes the Tailscale OAuth secrets.
     commit-message:
       prefix: ci
       include: scope
     labels:
       - task
     groups:
+      deploy-secrets:
+        patterns:
+          - 'docker/*'
+          - 'tailscale/*'
       actions:
         patterns:
           - '*'
+        exclude-patterns:
+          - 'docker/*'
+          - 'tailscale/*'

@@ -119,5 +119,5 @@ Fix: Health.             # 대문자 type, 마침표
 1. `check`(lint, format, typecheck, test, test:e2e, build)가 통과했다. 우회하는 검사는 `pr-rules` 하나뿐이다
 2. 바뀐 값이 진짜 릴리스와 같다
    - 베이스 이미지: 새 digest가 `docker buildx imagetools inspect node:<새 태그>`의 `Digest` 줄과 같다
-   - 액션: 새 SHA가 그 액션 저장소의 릴리스 태그(주석의 `# vX.Y.Z`) 커밋과 같고, 릴리스 노트에 깨지는 변경이 없다
+   - 액션: 새 SHA가 그 액션 저장소의 릴리스 태그(주석의 `# vX.Y.Z`) 커밋과 같고, 릴리스 노트에 깨지는 변경이 없다. 배포 비밀값을 다루는 액션(`docker/*`, `tailscale/*`)은 따로 묶은 PR(`deploy-secrets` 그룹)로 오므로, 바뀐 코드까지 확인하고 머지 뒤 첫 배포를 지켜본다
 3. Node 버전이 바뀌면(예: `26.13.0` → `26.14.0`) 같은 PR에 `.nvmrc`와 `package.json`의 `engines`를 맞추는 커밋을 더한다. digest만 바뀌면 필요 없다
