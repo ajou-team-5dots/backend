@@ -90,15 +90,22 @@ const reference = JSON.parse(
   ),
 ) as Reference;
 
-/** The fixture with the reference tables, days and meta (the other tables still fit). */
-const snapshot = (): DailySnapshot => {
+/**
+ * The fixture with the reference tables, days and meta (the other tables still fit), plus any
+ * `extraMon` rows.
+ */
+const snapshot = (extraMon: RawRow[] = []): DailySnapshot => {
   const raw = dailyRaw();
   raw.meta.days = reference.days.map((day, di) => ({ di, day, label: day.slice(5) }));
   raw.meta.monsters = reference.monsters;
   raw.meta.abilities = reference.abilities;
   raw.meta.codex = reference.codex;
   raw.meta.drops = reference.drops;
-  raw.tables = { ...raw.tables, ...reference.tables };
+  raw.tables = {
+    ...raw.tables,
+    ...reference.tables,
+    mon: [...reference.tables.mon, ...extraMon],
+  };
   return buildSnapshot('2026-11-20 19:00:00.000', raw);
 };
 
@@ -305,6 +312,31 @@ describe('몬스터 상세 계산 (기준 구현 period.py monster와 대조)', 
     });
     expect(asked).toEqual(plain);
     expect([asked.compareArea, asked.compareStage]).toEqual([asked.meArea, asked.meStage]);
+  });
+
+  it('peers=area에서 비교 장소를 생략하면 API 모양이 없는 장소 키도 원래 키로 비교한다', () => {
+    // '숲|1' (a dungeon at stage 1) has no API shape but is a comparison unit in period.py.
+    const template = reference.tables.mon[0] ?? {};
+    const odd = (monster: string, enc: number): RawRow => ({
+      ...template,
+      day: '2026-11-20',
+      monster,
+      place: '숲|1',
+      enc: String(enc),
+    });
+    const withOdd = snapshot([odd('slime', 1000), odd('skeleton', 50), odd('wisp', 40)]);
+    const oddService = new MonstersService({ current: () => withOdd } as unknown as DailyStore);
+    const q: MonsterCardQueryDto = { to: '2026-11-20', days: 7, scope: 'period' };
+    const result = oddService.comparison('slime', { ...q, peers: 'area' });
+    // Compared at slime's busiest key as it is; the place it cannot name is null.
+    expect(result.units).toBe(2);
+    expect(result.me.encPerDay).toBeCloseTo(1000 / 7);
+    expect([result.meArea, result.meStage, result.compareArea, result.compareStage]).toEqual([
+      null,
+      null,
+      null,
+      null,
+    ]);
   });
 
   it('메타에만 있는 몬스터는 값이 0인 200, 어디에도 없는 몬스터는 404', () => {

@@ -57,10 +57,10 @@ export interface MonsterOutcomesArgs extends MonsterCardArgs {
 export interface MonsterComparisonArgs extends MonsterCardArgs {
   peers: Peers;
   /**
-   * `peers=area`: the place compared at, the one asked for or else this monster's own
-   * (comparisonPlaceOf); null when it has none. Always null for `peers=grade` (not used).
+   * The compare place asked for (`compareArea`·`compareStage`, period.py `cmp_place`); undefined =
+   * this monster's own. Only `peers=area` uses it.
    */
-  comparePlace: MonsterPlace | null;
+  comparePlace: MonsterPlace | undefined;
 }
 
 export interface MonsterReadinessArgs extends MonsterCardArgs {
@@ -365,21 +365,6 @@ const busiestUnit = (units: readonly Group[], monster: string): Group | undefine
     undefined,
   );
 
-/**
- * Where this monster's comparison values come from (period.py `me_place`): the place asked for, or
- * for every place its dungeon stage with the most encounters; null when it has none.
- */
-export const comparisonPlaceOf = (
-  snapshot: DailySnapshot,
-  { monster, place, days }: Pick<MonsterCardArgs, 'monster' | 'place' | 'days'>,
-): MonsterPlace | null => {
-  if (place) {
-    return place;
-  }
-  const best = busiestUnit(comparisonUnits(snapshot, monster, days), monster);
-  return best ? placeToArea(String(best.key('place'))) : null;
-};
-
 export const buildMonsterComparison = (
   snapshot: DailySnapshot,
   { monster, place, scope, days, peers, comparePlace }: MonsterComparisonArgs,
@@ -389,10 +374,18 @@ export const buildMonsterComparison = (
   const units = comparisonUnits(snapshot, monster, days);
   const best = place ? undefined : busiestUnit(units, monster);
   const bestKey = best ? String(best.key('place')) : undefined;
+  // period.py `me_place`: the place asked for, or for every place the busiest unit's; null when it
+  // has none or its key has no API shape.
   const mePlace = place ?? (bestKey === undefined ? null : placeToArea(bestKey));
-  const isMe = (g: Group): boolean =>
-    g.key('monster') === monster &&
-    (place ? samePlace(placeToArea(String(g.key('place'))), place) : g.key('place') === bestKey);
+  /** A unit at `at`, or with every place at the busiest unit's key as it is (period.py `p == …`). */
+  const atPlace = (g: Group, at: MonsterPlace | undefined): boolean =>
+    at
+      ? samePlace(placeToArea(String(g.key('place'))), at)
+      : bestKey !== undefined && g.key('place') === bestKey;
+  const isMe = (g: Group): boolean => g.key('monster') === monster && atPlace(g, place);
+  // period.py `cmp_place or me_place`. Without a compare place it filters by the raw key, so a key
+  // with no API shape still finds its units; the response then shows a null place.
+  const compareAt = comparePlace ?? place;
   const mine = gradeOf(snapshot, monster);
 
   const compared = units
@@ -403,7 +396,7 @@ export const buildMonsterComparison = (
       }
       return peers === 'grade'
         ? sameGrade(gradeOf(snapshot, other), mine)
-        : other !== monster && samePlace(placeToArea(String(g.key('place'))), comparePlace);
+        : other !== monster && atPlace(g, compareAt);
     })
     .map((g) => unitValues(g, nd));
   // Compared as a unit too: for every place, the busiest unit's values.
@@ -440,7 +433,7 @@ export const buildMonsterComparison = (
   ) as Record<ComparisonMetricName, ComparisonMetric | null>;
 
   // `peers=grade` compares across places: the place shown is this monster's own.
-  const shown = peers === 'grade' ? mePlace : comparePlace;
+  const shown = peers === 'grade' ? mePlace : (comparePlace ?? mePlace);
   return {
     dataVersion: snapshot.dataVersion,
     period: periodOf(meta.days, days),
