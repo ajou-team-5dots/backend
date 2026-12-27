@@ -23,6 +23,11 @@ export interface DailyRawData {
 }
 
 export interface DailySource {
+  /**
+   * True when the data cannot change while the server runs (a snapshot file): DailyStore reads it
+   * before the server listens and never checks it again.
+   */
+  readonly fixed?: boolean;
   /** `mart.data_version.refreshedAt`: changes once the 04:00 KST rebuild has finished. */
   readVersion(): Promise<string>;
   /** All nine daily tables and six meta views. */

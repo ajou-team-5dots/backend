@@ -286,3 +286,31 @@ docker compose up -d --no-build --wait
 ## 9. 나중에 바꿀 것
 
 - 보안 그룹의 22(SSH) 포트는 Tailscale 접속 확인 뒤 닫는다(결정 대기)
+
+## 10. Vercel (DB 없이, 스냅숏으로)
+
+평가가 끝나 DB(EC2)를 내린 뒤에도 화면이 돌도록, 같은 서버를 Vercel에 `DATA_SOURCE=file`로 띄운다. 화면 API는 원래도 메모리의 집계표만 읽으므로, 그 집계표를 DB 대신 파일에서 읽는 것 말고는 계산·응답이 같다.
+
+### 스냅숏 만들기 (DB가 살아 있을 때 한 번)
+
+```bash
+pnpm snapshot:dump   # .env의 CLICKHOUSE_* 로 mart.daily_* 9개, mart.meta_* 6개, mart.data_version을 읽기만 함
+```
+
+- 서버와 같은 SQL(`ClickHouseDailySource`)로 읽고, `data/snapshot/daily.json.gz`(gzip JSON, `src/daily/snapshot-file.ts`)에 쓴다
+- **플레이어 해시는 파일에 남기지 않는다.** 쓰기 전에 `0, 1, 2, …` 번호로 바꾼다(모든 표에서 같은 번호라 인원 수·합집합은 그대로). 이 저장소가 공개라서다
+- 쓰기 전에 파일을 다시 읽어 DB에서 읽은 것과 `dataVersion`·행 수가 같은지 확인한다. 읽는 동안 04:00 갱신이 끝나면 멈추므로 다시 실행한다
+- 파일은 커밋한다. Vercel은 저장소의 파일로 빌드한다
+
+### Vercel 프로젝트 (처음 한 번)
+
+- 저장소를 연결하면 NestJS로 인식해 `pnpm run build`(`nest build`) 뒤 `src/main.ts`를 함수 하나로 올린다. `data/precomputed`와 `data/snapshot`은 함께 들어간다. 런타임은 `package.json`의 `engines`(Node 26), 지역은 `vercel.json`의 `icn1`
+- 환경 변수(Production): `NODE_ENV=production`, `DATA_SOURCE=file`, `API_KEYS`, `REVALIDATE_TOKEN`(둘 다 `openssl rand -hex 32`, 서로 다른 값). `CLICKHOUSE_*`, `PORT`, `PRECOMPUTED_DIR`, `SNAPSHOT_FILE`은 넣지 않는다
+- frontend Vercel 프로젝트의 `API_BASE_URL`을 이 프로젝트 주소로, `API_KEY`를 위 `API_KEYS` 중 하나로 바꾼다
+- 콜드 스타트마다 스냅숏을 읽은 뒤에 요청을 받으므로 첫 요청도 503이 아니다
+
+### EC2 배포와 다른 점
+
+- nginx가 없다. 요청 수 제한이 없고, `/admin/cache/clear`도 공개 주소에서 열린다(`REVALIDATE_TOKEN`이 없으면 401). 파일 모드에서는 비울 캐시가 미리 계산 JSON뿐이라 영향이 작다
+- 데이터는 스냅숏 시점에서 멈춘다. 바꾸려면 DB가 있을 때 다시 덤프해 커밋한다
+- `/health/db`는 항상 503(DB 없음)이다. 상태 확인은 `/health`로 한다
