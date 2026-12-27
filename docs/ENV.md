@@ -12,20 +12,24 @@
 
 ## 1. 키 목록
 
-| 키                              | 필수            | 비밀      | 개발                       | 운영                                 |
-| ------------------------------- | --------------- | --------- | -------------------------- | ------------------------------------ |
-| `NODE_ENV`                      | 아님            | 아님      | `development` (명시)       | `production`                         |
-| `PORT`                          | 아님            | 아님      | `3000` (기본)              | `3000`                               |
-| `CLICKHOUSE_URL`                | 필수            | 비밀 취급 | `http://<DB 공인 IP>:8123` | `http://<DB 사설 IP>:8123`           |
-| `CLICKHOUSE_USER`               | 필수            | 비밀 취급 | 읽기 전용 `api` 계정       | 같음                                 |
-| `CLICKHOUSE_PASSWORD`           | 필수            | **비밀**  | `api` 계정 비밀번호        | 같음                                 |
-| `CLICKHOUSE_DB`                 | 필수            | 아님      | 같음                       | 같음                                 |
-| `CLICKHOUSE_REQUEST_TIMEOUT_MS` | 아님            | 아님      | `10000` (기본)             | `10000` (기본)                       |
-| `PRECOMPUTED_DIR`               | 아님            | 아님      | `data/precomputed` (기본)  | `data/precomputed` (이미지 안, 기본) |
-| `CACHE_TTL_MS`                  | 아님            | 아님      | `3600000` (기본, 1시간)    | `3600000` (기본)                     |
-| `API_KEYS`                      | production 필수 | **비밀**  | 비워 두면 검사 끔          | 키 1~2개                             |
-| `REVALIDATE_TOKEN`              | production 필수 | **비밀**  | 비워 두면 캐시 비우기 거부 | 토큰 1개                             |
+| 키                              | 필수            | 비밀      | 개발                                 | 운영                                 |
+| ------------------------------- | --------------- | --------- | ------------------------------------ | ------------------------------------ |
+| `NODE_ENV`                      | 아님            | 아님      | `development` (명시)                 | `production`                         |
+| `PORT`                          | 아님            | 아님      | `3000` (기본)                        | `3000`                               |
+| `DATA_SOURCE`                   | 아님            | 아님      | `clickhouse` (기본)                  | EC2 `clickhouse`, Vercel `file`      |
+| `SNAPSHOT_FILE`                 | 아님            | 아님      | `data/snapshot/daily.json.gz` (기본) | 같음 (기본)                          |
+| `CLICKHOUSE_URL`                | clickhouse 필수 | 비밀 취급 | `http://<DB 공인 IP>:8123`           | `http://<DB 사설 IP>:8123`           |
+| `CLICKHOUSE_USER`               | clickhouse 필수 | 비밀 취급 | 읽기 전용 `api` 계정                 | 같음                                 |
+| `CLICKHOUSE_PASSWORD`           | clickhouse 필수 | **비밀**  | `api` 계정 비밀번호                  | 같음                                 |
+| `CLICKHOUSE_DB`                 | clickhouse 필수 | 아님      | 같음                                 | 같음                                 |
+| `CLICKHOUSE_REQUEST_TIMEOUT_MS` | 아님            | 아님      | `10000` (기본)                       | `10000` (기본)                       |
+| `PRECOMPUTED_DIR`               | 아님            | 아님      | `data/precomputed` (기본)            | `data/precomputed` (이미지 안, 기본) |
+| `CACHE_TTL_MS`                  | 아님            | 아님      | `3600000` (기본, 1시간)              | `3600000` (기본)                     |
+| `API_KEYS`                      | production 필수 | **비밀**  | 비워 두면 검사 끔                    | 키 1~2개                             |
+| `REVALIDATE_TOKEN`              | production 필수 | **비밀**  | 비워 두면 캐시 비우기 거부           | 토큰 1개                             |
 
+- `DATA_SOURCE`: 화면용 집계표를 어디서 읽을지 정한다. `clickhouse`(기본)는 `mart.*`를 읽고 1분마다 `mart.data_version`을 확인한다. `file`은 `SNAPSHOT_FILE`(`pnpm snapshot:dump`로 만든 파일)을 **서버가 요청을 받기 전에** 한 번 읽고, DB 클라이언트를 만들지 않는다. 그래서 `CLICKHOUSE_*` 4개는 `clickhouse`일 때만 필수이고, `file`이면 비워 둔다(`/health/db`는 503). 파일이 없거나 깨졌으면 시작하지 않는다
+- `SNAPSHOT_FILE`: 비워 두면 **프로젝트 루트의 `data/snapshot/daily.json.gz`**(`PRECOMPUTED_DIR`과 같은 규칙). 파일 형식과 만드는 법은 [DEPLOY.md](./DEPLOY.md#10-vercel-db-없이-스냅숏으로) 10절
 - `CLICKHOUSE_URL`은 `http://` 또는 `https://`만 받는다. 계정과 비밀번호를 URL에 넣으면 거부한다
 - **개발과 운영은 `CLICKHOUSE_URL` 하나만 다르다.** 코드는 그대로 둔다
 - `api` 계정은 readonly=2다. 클라이언트는 `readonly` 설정을 보내지 않는다(보내면 서버가 거부한다)

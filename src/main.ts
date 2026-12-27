@@ -14,4 +14,11 @@ async function bootstrap(): Promise<void> {
   await app.listen(config.get('PORT', { infer: true }));
 }
 
-await bootstrap();
+// No top-level await: Vercel's launcher loads this file with require(), which refuses an ESM graph
+// with top-level await (ERR_REQUIRE_ASYNC_MODULE). A failed start is thrown again outside the
+// promise, so it still ends the process as an uncaught exception, as before.
+bootstrap().catch((error: unknown) => {
+  queueMicrotask(() => {
+    throw error;
+  });
+});

@@ -69,7 +69,7 @@
 
 ## 5. 만들 API (RESTful 경로, 카드 단위)
 
-**원칙: 카드 하나 = 호출 하나.** 화면 카드마다 따로 바꾸는 조작(계산 범위 `scope`, 준비 상태 축 `by`, 비교 집단 `peers`, 지도 단계 `mapStage`, 비교 기간)이 있다. 화면 전체를 한 응답으로 주면 토글 하나에 모든 카드를 다시 계산·전송하므로, 카드가 실제로 쓰는 쿼리만 받는 경로로 나눈다. 화면을 열 때는 그 화면의 카드들을 동시에 부르고, 카드 안 조작을 바꾸면 그 카드만 다시 부른다.
+**원칙: 카드 하나 = 호출 하나.** 화면 카드마다 따로 바꾸는 조작(계산 범위 `scope`, 준비 상태 축 `by`, 비교 집단 `peers`, 비교 기간)이 있다. 화면 전체를 한 응답으로 주면 토글 하나에 모든 카드를 다시 계산·전송하므로, 카드가 실제로 쓰는 쿼리만 받는 경로로 나눈다. 화면을 열 때는 그 화면의 카드들을 동시에 부르고, 카드 안 조작을 바꾸면 그 카드만 다시 부른다.
 
 - 경로는 자원 이름(명사)으로 짓고 동사를 넣지 않는다. 접두어 없이 둔다. 모두 `GET`(읽기 전용)이다.
 - 응답 필드 이름은 뜻이 드러나게 짓는다. 기준 구현의 그래프 번호(`m78`, `m345` 등)는 쓰지 않고, 대조 테스트에서 이름 대응표와 「기준 구현과 일부러 다르게 하는 곳」(7장)을 적용해 비교한다.
@@ -179,7 +179,7 @@
 - `trend`: `{ days[], viewFrom, enc[], runs[], death[], deathN[[사망, 교전]], events[] }`. B는 「비교 기간」 표처럼 B 날짜만(Day N)
 - `players`: `{ level, armor }`, 줄마다 `{ stage, pct[], nPerDay, n, low }` (`stage 0` = 전체)
 - `flow`: `{ runType, encPerRun, sankey, toFirst, toNext }`. `runType` 줄마다 `{ stage, pct[3], nPerDay, shortPerDay, n, low }`, `encPerRun`은 1–5 · 6–20 · 21–50 · 51회 이상 비율, `sankey`는 `{ entry, pre[3], post[4], links, perDay, foughtShare }`, `toFirst`·`toNext`는 시간 구간 비율. `encPerRun`·`toFirst`·`toNext` 줄도 `{ stage, pct[], nPerDay, n, low }`
-- `deaths`: `{ deathRuns: [{ stage, rate, died, n }], map: { stage, layers: [이동[60], 교전 시작[60], 사망[60]], totals, outer } }` (기준 구현 `polar`, 고리 5 × 방향 12). `mapStage?`는 `stage`를 생략했을 때 지도에 보일 단계(기준 구현 `polarStage`). `stage`가 있으면 `mapStage`는 무시한다.
+- `deaths`: `{ deathRuns: [{ stage, rate, died, n }], map: { stage, layers: [이동[60], 교전 시작[60], 사망[60]], totals, outer } }` (기준 구현 `polar`, 고리 5 × 방향 12). `mapStage?`는 `stage`를 생략했을 때 지도에 보일 단계(기준 구현 `polarStage`). `stage`가 있으면 `mapStage`는 무시한다. **프론트는 `mapStage`를 쓰지 않는다**(카드 안 조작 없음, frontend #90). 화면의 지도 단계는 헤더의 던전 단계 `stage`가 정하고, 단계가 "전체"라 `stage`가 없으면 이동 기록이 가장 많은 단계를 보인다. API는 `mapStage`를 그대로 받는다.
   - 방향은 12칸으로 고정이다. 디자인이 8방향을 원하면 집계표 정의(`polar`)부터 바꿔야 한다(`확인 필요`, `frontend` #13).
 - `monsters`: `{ rows: [{ monster, name, role, grade, encPerDay, death100, ttk, hp, level, low }] }`. 보스 소환물(`role=summon`)을 뺀 모든 줄을 교전 많은 순으로 준다. 검색·필터·정렬·더 보기는 프론트가 한다.
 
@@ -282,7 +282,7 @@
    - 기간(`to`·`days`) → 그 화면 카드 전부(`/monsters/{monsterId}` 제외)
    - 던전 단계 → `trend`·`flow`·`deaths`·`monsters`(`players`는 아님)
    - 몬스터 장소 → `outcomes`·`comparison`·`readiness`·`abilities`
-   - 카드 안 조작(`scope`, `by`, `peers`·비교 장소, `mapStage`, 비교 기간) → 그 카드 하나
+   - 카드 안 조작(`scope`, `by`, `peers`·비교 장소, 비교 기간) → 그 카드 하나. 지도 단계는 카드 안 조작이 아니다(헤더 던전 단계를 따른다)
 5. **카드 함수 캐시**: 카드 함수는 `'use cache'` + `cacheLife` + `cacheTag('screen-data')`를 쓰고, 주소에 `v=<dataVersion>`을 붙인다. 카드마다 `<Suspense>`로 감싸 먼저 끝난 카드부터 보인다. Vercel의 `'use cache'`는 인스턴스마다 따로인 메모리 캐시라 인스턴스가 바뀌면 다시 부른다. 반복 조회가 빠른 것은 백엔드의 `dataVersion` 캐시가 보장한다.
 6. **부르기 전 검증**: Next는 백엔드와 같은 zod 스키마로 쿼리를 확인하고, 허용된 값만 넘긴다.
 7. **요청 수 제한**: 사용자별 요청 수 제한은 Vercel에서 한다(Firewall의 rate limit 규칙). 백엔드에는 두지 않는다(팀 결정).

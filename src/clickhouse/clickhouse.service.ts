@@ -27,13 +27,17 @@ const describeError = (error: unknown): string => {
 export class ClickHouseService implements OnApplicationShutdown {
   private readonly logger = new Logger(ClickHouseService.name);
 
-  constructor(@Inject(CLICKHOUSE_CLIENT) private readonly client: ClickHouseClient) {}
+  /** null when DATA_SOURCE=file: there is no DB to query. */
+  constructor(@Inject(CLICKHOUSE_CLIENT) private readonly client: ClickHouseClient | null) {}
 
   /**
    * Runs a read query. Bind every value with {name:Type} placeholders and `params`;
    * never build SQL by string concatenation.
    */
   async query<T>(sql: string, params: QueryParams = {}): Promise<T[]> {
+    if (!this.client) {
+      throw new ServiceUnavailableException('데이터베이스를 사용할 수 없습니다.');
+    }
     try {
       const result = await this.client.query({
         query: sql,
@@ -58,6 +62,6 @@ export class ClickHouseService implements OnApplicationShutdown {
   }
 
   async onApplicationShutdown(): Promise<void> {
-    await this.client.close();
+    await this.client?.close();
   }
 }

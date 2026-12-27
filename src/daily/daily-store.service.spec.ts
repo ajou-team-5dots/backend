@@ -185,6 +185,26 @@ describe('DailyStore', () => {
     store.onApplicationShutdown();
   });
 
+  it('고정 출처(스냅숏 파일)는 시작 전에 다 읽고 다시 확인하지 않는다', async () => {
+    vi.useFakeTimers();
+    const source = Object.assign(new FakeDailySource(V1), { fixed: true });
+    const { store, readVersion } = setup(source);
+    await store.onApplicationBootstrap();
+    expect(store.isReady).toBe(true);
+    const calls = readVersion.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(WATCH_INTERVAL_MS * 3);
+    expect(readVersion).toHaveBeenCalledTimes(calls);
+    store.onApplicationShutdown();
+  });
+
+  it('고정 출처를 못 읽으면 시작하지 않는다', async () => {
+    const source = Object.assign(new FakeDailySource(V1), { fixed: true });
+    const { store, readAll } = setup(source);
+    readAll.mockRejectedValue(new Error('broken'));
+    await expect(store.onApplicationBootstrap()).rejects.toThrow('스냅숏 파일');
+    expect(logError).toHaveBeenCalled();
+  });
+
   it('재시도 간격은 RETRY_INTERVAL_MS부터 두 배씩, MAX_BACKOFF_MS에서 멈춘다', () => {
     expect(backoffMs(1)).toBe(RETRY_INTERVAL_MS);
     expect(backoffMs(2)).toBe(RETRY_INTERVAL_MS * 2);
