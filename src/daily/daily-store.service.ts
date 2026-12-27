@@ -76,7 +76,15 @@ export class DailyStore implements OnApplicationBootstrap, OnApplicationShutdown
 
   constructor(@Inject(DAILY_SOURCE) private readonly source: DailySource) {}
 
-  onApplicationBootstrap(): void {
+  async onApplicationBootstrap(): Promise<void> {
+    if (this.source.fixed) {
+      // A snapshot file: read it before the server listens, so the first request (a serverless
+      // cold start) gets data instead of 503. A broken file stops the start; nothing to watch.
+      if (!(await this.refresh())) {
+        throw new Error('스냅숏 파일을 읽지 못해 시작하지 않습니다. 위 로그를 확인하세요.');
+      }
+      return;
+    }
     // Not awaited: the server starts listening at once and answers 503 until the read is done.
     this.schedule(0);
   }

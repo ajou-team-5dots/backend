@@ -11,6 +11,7 @@
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node --env-file-if-exists=.env dist/main.js",
+    "snapshot:dump": "nest build && node --env-file-if-exists=.env dist/scripts/dump-snapshot.js",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier . --write",

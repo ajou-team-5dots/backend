@@ -12,6 +12,15 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 10_000;
 export const DEFAULT_PRECOMPUTED_DIR = fileURLToPath(
   new URL('../../data/precomputed', import.meta.url),
 );
+/** Same rule as DEFAULT_PRECOMPUTED_DIR: the daily tables written by `pnpm snapshot:dump`. */
+export const DEFAULT_SNAPSHOT_FILE = fileURLToPath(
+  new URL('../../data/snapshot/daily.json.gz', import.meta.url),
+);
+/**
+ * Where the daily tables come from. clickhouse: read mart.* and watch data_version (EC2).
+ * file: read SNAPSHOT_FILE once at startup, no DB at all (Vercel, after the DB is gone).
+ */
+export const DATA_SOURCES = ['clickhouse', 'file'] as const;
 /** Same lifetime as front-demo's cacheLife('hours'). */
 const DEFAULT_CACHE_TTL_MS = 3_600_000;
 /** Two keys let a key be rotated without downtime: add the new one, move callers, drop the old. */
@@ -66,15 +75,18 @@ export const envSchema = z.object({
     blankAsUnset,
     z.coerce.number().int().min(1).max(65_535).default(DEFAULT_PORT),
   ),
-  CLICKHOUSE_URL: clickHouseUrl,
-  CLICKHOUSE_USER: nonEmpty,
-  CLICKHOUSE_PASSWORD: nonEmpty,
-  CLICKHOUSE_DB: nonEmpty,
+  DATA_SOURCE: z.preprocess(blankAsUnset, z.enum(DATA_SOURCES).default('clickhouse')),
+  // Required only when DATA_SOURCE=clickhouse (see sourceProblems).
+  CLICKHOUSE_URL: z.preprocess(blankAsUnset, clickHouseUrl.optional()),
+  CLICKHOUSE_USER: z.preprocess(blankAsUnset, nonEmpty.optional()),
+  CLICKHOUSE_PASSWORD: z.preprocess(blankAsUnset, nonEmpty.optional()),
+  CLICKHOUSE_DB: z.preprocess(blankAsUnset, nonEmpty.optional()),
   CLICKHOUSE_REQUEST_TIMEOUT_MS: z.preprocess(
     blankAsUnset,
     z.coerce.number().int().positive().default(DEFAULT_REQUEST_TIMEOUT_MS),
   ),
   PRECOMPUTED_DIR: z.preprocess(blankAsUnset, nonEmpty.default(DEFAULT_PRECOMPUTED_DIR)),
+  SNAPSHOT_FILE: z.preprocess(blankAsUnset, nonEmpty.default(DEFAULT_SNAPSHOT_FILE)),
   CACHE_TTL_MS: z.preprocess(
     blankAsUnset,
     z.coerce.number().int().positive().default(DEFAULT_CACHE_TTL_MS),
@@ -140,6 +152,23 @@ const secretProblems = (raw: Record<string, unknown>): Problem[] => {
   return problems;
 };
 
+/** The ClickHouse keys: all four are needed to read the DB, none when DATA_SOURCE=file. */
+const CLICKHOUSE_KEYS = [
+  'CLICKHOUSE_URL',
+  'CLICKHOUSE_USER',
+  'CLICKHOUSE_PASSWORD',
+  'CLICKHOUSE_DB',
+] as const;
+
+/** DATA_SOURCE=clickhouse (the default) needs every ClickHouse key. */
+const sourceProblems = (raw: Record<string, unknown>): Problem[] => {
+  const source = envSchema.shape.DATA_SOURCE.safeParse(raw.DATA_SOURCE);
+  if (!source.success || source.data !== 'clickhouse') {
+    return [];
+  }
+  return CLICKHOUSE_KEYS.filter((key) => isBlank(raw[key])).map((key): Problem => [key, '없음']);
+};
+
 /**
  * Validates env vars at startup (ConfigModule `validate`). The error names the bad keys only:
  * zod messages can quote the received value, and that value may be a password. Every problem is
@@ -154,7 +183,7 @@ export const validateEnv = (raw: Record<string, unknown>): Env => {
         const key = String(issue.path[0] ?? '');
         return [key, isBlank(raw[key]) ? '없음' : '형식 오류'];
       });
-  problems.push(...secretProblems(raw));
+  problems.push(...sourceProblems(raw), ...secretProblems(raw));
   if (result.success && problems.length === 0) {
     return result.data;
   }

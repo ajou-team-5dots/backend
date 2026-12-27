@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { DEFAULT_PRECOMPUTED_DIR, validateEnv } from './env.schema.js';
+import { DEFAULT_PRECOMPUTED_DIR, DEFAULT_SNAPSHOT_FILE, validateEnv } from './env.schema.js';
 
 // NODE_ENV set explicitly, as in .env.example: only then may API_KEYS stay empty.
 const VALID = {
@@ -36,11 +36,37 @@ describe('validateEnv', () => {
       ...WITHOUT_NODE_ENV,
       NODE_ENV: 'development',
       PORT: 3000,
+      DATA_SOURCE: 'clickhouse',
       CLICKHOUSE_REQUEST_TIMEOUT_MS: 10_000,
       PRECOMPUTED_DIR: DEFAULT_PRECOMPUTED_DIR,
+      SNAPSHOT_FILE: DEFAULT_SNAPSHOT_FILE,
       CACHE_TTL_MS: 3_600_000,
       API_KEYS: [KEY_A],
     });
+  });
+
+  it('DATA_SOURCE=file이면 ClickHouse 키가 없어도 시작한다', () => {
+    const env = validateEnv({ NODE_ENV: 'development', DATA_SOURCE: 'file' });
+    expect(env.DATA_SOURCE).toBe('file');
+    expect(env.SNAPSHOT_FILE).toBe(DEFAULT_SNAPSHOT_FILE);
+    expect(env.CLICKHOUSE_URL).toBeUndefined();
+  });
+
+  it('DATA_SOURCE가 clickhouse(기본)면 ClickHouse 키 4개가 모두 필요하다', () => {
+    const message = errorOf({ NODE_ENV: 'development', DATA_SOURCE: '' });
+    ['CLICKHOUSE_URL', 'CLICKHOUSE_USER', 'CLICKHOUSE_PASSWORD', 'CLICKHOUSE_DB'].forEach((key) => {
+      expect(message).toContain(`${key}(없음)`);
+    });
+  });
+
+  it('DATA_SOURCE는 clickhouse나 file만 받는다', () => {
+    expect(errorOf({ ...VALID, DATA_SOURCE: 'sqlite' })).toContain('DATA_SOURCE(형식 오류)');
+  });
+
+  it('DATA_SOURCE=file이어도 ClickHouse 주소 형식은 검사한다', () => {
+    expect(
+      errorOf({ NODE_ENV: 'development', DATA_SOURCE: 'file', CLICKHOUSE_URL: 'not a url' }),
+    ).toContain('CLICKHOUSE_URL(형식 오류)');
   });
 
   it('NODE_ENV를 비워 둔 채 API_KEYS도 비우면 시작하지 않는다 (서버에서 API가 열리지 않게)', () => {
